@@ -4,24 +4,29 @@ import './Pages.css';
 
 const programs = [
   {
-    name: 'Software Development',
-    description: 'Learn programming, web and mobile application development, databases and computer networking.',
-    subjects: ['Programming', 'Web development', 'Databases', 'Computer networks'],
+    name: 'Nursery',
+    description: 'Early childhood education that develops foundational learning, communication and social skills.',
+    subjects: ['Early literacy', 'Numeracy', 'Social development', 'Play-based learning'],
   },
   {
-    name: 'Building Construction',
-    description: 'Develop practical knowledge in drawing, site work, building materials and safe construction methods.',
-    subjects: ['Technical drawing', 'Site practice', 'Construction materials', 'Building methods'],
+    name: 'Lower Primary',
+    description: 'Foundational primary education that builds core academic knowledge and learning habits.',
+    subjects: ['Languages', 'Mathematics', 'Science', 'Social studies'],
   },
   {
-    name: 'Electricity',
-    description: 'Build skills in electrical installation, wiring, maintenance and renewable energy basics.',
-    subjects: ['Electrical installation', 'Wiring', 'Maintenance', 'Renewable energy'],
+    name: 'Upper Primary',
+    description: 'Upper primary education that prepares learners for secondary study and independent learning.',
+    subjects: ['Languages', 'Mathematics', 'Science', 'Social studies'],
   },
   {
-    name: 'Accounting',
-    description: 'Study bookkeeping, finance, entrepreneurship and the software used in modern business.',
-    subjects: ['Bookkeeping', 'Finance', 'Entrepreneurship', 'Business software'],
+    name: "O'Level",
+    description: 'Ordinary level secondary education with a broad and structured academic foundation.',
+    subjects: ['Core subjects', 'Science', 'Humanities', 'Practical learning'],
+  },
+  {
+    name: 'TSS',
+    description: 'Technical Secondary School programs focused on technology, software and computer systems.',
+    subjects: ['Software Development', 'Computer System and Architecture'],
   },
 ];
 

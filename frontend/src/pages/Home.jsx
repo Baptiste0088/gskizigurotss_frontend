@@ -37,10 +37,11 @@ const translations = {
     programsTitle: 'Academic programs',
     programsIntro: 'Competence-based training with real workshop time.',
     programs: [
-      { name: 'Software Development', desc: 'Programming, web and mobile apps, databases and networks.' },
-      { name: 'Building Construction', desc: 'Site practice, drawing, materials and safe building methods.' },
-      { name: 'Electricity', desc: 'Installation, wiring, maintenance and renewable energy basics.' },
-      { name: 'Accounting', desc: 'Bookkeeping, finance, entrepreneurship and business software.' },
+      { name: 'Nursery', desc: 'Early childhood learning and foundational development.' },
+      { name: 'Lower Primary', desc: 'Core primary education and essential learning skills.' },
+      { name: 'Upper Primary', desc: 'Advanced primary study and preparation for secondary school.' },
+      { name: "O'Level", desc: 'Ordinary level secondary education.' },
+      { name: 'TSS', desc: 'Software Development and Computer System and Architecture.' },
     ],
     lifeTitle: 'Student life',
     lifeIntro: 'Learning continues after class.',
@@ -94,10 +95,11 @@ const translations = {
     programsTitle: 'Programmes académiques',
     programsIntro: 'Une formation par compétences avec de vraies heures d’atelier.',
     programs: [
-      { name: 'Développement logiciel', desc: 'Programmation, applications web et mobiles, bases de données et réseaux.' },
-      { name: 'Construction de bâtiments', desc: 'Pratique de chantier, dessin, matériaux et méthodes sûres.' },
-      { name: 'Électricité', desc: 'Installation, câblage, maintenance et bases des énergies renouvelables.' },
-      { name: 'Comptabilité', desc: 'Tenue de livres, finance, entrepreneuriat et logiciels de gestion.' },
+      { name: 'Maternelle', desc: 'Apprentissage préscolaire et développement des bases.' },
+      { name: 'Cycle primaire inférieur', desc: 'Éducation primaire de base et compétences essentielles.' },
+      { name: 'Cycle primaire supérieur', desc: 'Études primaires avancées et préparation au secondaire.' },
+      { name: 'Premier cycle secondaire', desc: 'Éducation secondaire du niveau ordinaire.' },
+      { name: 'TSS', desc: 'Développement logiciel et systèmes informatiques et architecture.' },
     ],
     lifeTitle: 'Vie étudiante',
     lifeIntro: 'L’apprentissage continue après les cours.',
@@ -151,10 +153,11 @@ const translations = {
     programsTitle: 'Amashami y’amasomo',
     programsIntro: 'Amasomo ashingiye ku bushobozi, arimo igihe gihagije cyo gukora.',
     programs: [
-      { name: 'Gukora porogaramu za mudasobwa', desc: 'Gutegura porogaramu, imbuga n’izo kuri telefoni, ububiko bw’amakuru n’imiyoboro.' },
-      { name: 'Ubwubatsi', desc: 'Imyitozo ku kibuga, gushushanya, ibikoresho n’uburyo bwo kubaka mu mutekano.' },
-      { name: 'Amashanyarazi', desc: 'Gukwirakwiza, gucomeka, gusana n’ibanze ku ngufu zisubiranya.' },
-      { name: 'Ibaruramari', desc: 'Kubika imibare, imari, kwihangira umurimo na porogaramu z’ubucuruzi.' },
+      { name: 'Nursery', desc: 'Uburezi bw’umwana muto n’iterambere ry’ibanze.' },
+      { name: 'Lower Primary', desc: 'Amashuri abanza y’ibanze n’ubumenyi ngiro.' },
+      { name: 'Upper Primary', desc: 'Amashuri abanza ateye imbere n’itegura ry’amashuri yisumbuye.' },
+      { name: "O'Level", desc: 'Amashuri yisumbuye ku rwego rwa Ordinary Level.' },
+      { name: 'TSS', desc: 'Software Development na Computer System and Architecture.' },
     ],
     lifeTitle: 'Ubuzima bw’abanyeshuri',
     lifeIntro: 'Kwiga bikomeza no hanze y’ishuri.',
@@ -279,7 +282,7 @@ export function Home() {
             <h2>{t.programsTitle}</h2>
             <p>{t.programsIntro}</p>
           </div>
-          <div className="grid four">
+          <div className="grid five">
             {t.programs.map((p) => (
               <article key={p.name} className="card program">
                 <h3>{p.name}</h3>
