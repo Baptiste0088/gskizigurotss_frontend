@@ -15,8 +15,8 @@ const links = [
   ['about', '/about'],
   ['academics', '/academics'],
   ['admission', '/admission'],
-  ['life', '/student-life'],
-  ['news', '/news'],
+  ['life', '/students'],
+  ['news', '/events'],
   ['contact', '/contact'],
 ];
 
