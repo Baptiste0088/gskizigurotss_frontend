@@ -197,10 +197,29 @@ export function Home() {
   const { lang } = useLanguage();
   const [showNotice, setShowNotice] = useState(true);
   const [form, setForm] = useState({ name: '', email: '', message: '' });
+  const [currentTime, setCurrentTime] = useState(new Date());
 
   const t = translations[lang];
 
   const location = useLocation();
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setCurrentTime(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const locale = lang === 'rw' ? 'rw-RW' : lang === 'fr' ? 'fr-FR' : 'en-US';
+  const dateText = currentTime.toLocaleDateString(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+  const timeText = currentTime.toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+  });
 
   // Link changes the URL hash but does not scroll, so scroll to the section here.
   useEffect(() => {
@@ -240,6 +259,14 @@ export function Home() {
             </div>
           </div>
           <div className="hero-motto" aria-label="G S Kiziguro TSS logo">
+            <div className="live-clock" role="timer" aria-live="off">
+              <time className="live-clock-date" dateTime={currentTime.toISOString()}>
+                {dateText}
+              </time>
+              <time className="live-clock-time" dateTime={currentTime.toISOString()}>
+                {timeText}
+              </time>
+            </div>
             <img
               className="hero-logo"
               src={schoolLogo}

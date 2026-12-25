@@ -94,9 +94,37 @@
 
 .hero-motto {
   background: var(--leaf); color: var(--white);
-  display: flex; align-items: center; justify-content: center;
-  padding: clamp(2rem, 5vw, 4rem); gap: .25rem;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: clamp(1.5rem, 4vw, 3rem); gap: 1.25rem;
   border-left: 12px solid var(--sun);
+}
+.live-clock {
+  display: grid;
+  justify-items: center;
+  width: min(330px, 80%);
+  padding: .75rem 1rem;
+  border: 1px solid rgba(255, 255, 255, .55);
+  border-radius: 12px;
+  background: rgba(16, 40, 58, .78);
+  box-shadow: 0 10px 24px rgba(16, 40, 58, .18);
+  backdrop-filter: blur(8px);
+  transition: transform .25s ease, border-color .25s ease;
+}
+.live-clock:hover {
+  transform: translateY(-3px);
+  border-color: var(--sun);
+}
+.live-clock-date {
+  color: #dce7ed;
+  font-size: clamp(.78rem, 1.4vw, .95rem);
+  text-align: center;
+}
+.live-clock-time {
+  margin-top: .15rem;
+  color: var(--sun);
+  font: 800 clamp(1.45rem, 3vw, 2.25rem)/1.1 'Bricolage Grotesque', sans-serif;
+  letter-spacing: .08em;
+  font-variant-numeric: tabular-nums;
 }
 .hero-logo {
   width: min(330px, 80%);
