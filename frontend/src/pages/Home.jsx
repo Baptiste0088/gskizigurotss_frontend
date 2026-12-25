@@ -392,8 +392,8 @@ export function Home() {
           <span>© {new Date().getFullYear()} G S Kiziguro TSS. {t.rights}</span>
           <span>
             {t.developedBy}{' '}
-            <Link to="https://www.globalcodingacademy.com" target="_blank" rel="noopener noreferrer">
-              Global Coding Academy Ltd
+            <Link to="https://globalcodingacademy.com/" target="_blank" rel="noopener noreferrer">
+              (Global Coding Academy)
             </Link>
           </span>
         </div>
