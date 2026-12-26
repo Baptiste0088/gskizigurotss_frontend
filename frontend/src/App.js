@@ -10,6 +10,9 @@ import { Events } from './pages/Events';
 import { Contact } from './pages/Contact';
 import { Layout } from './components/Layout';
 import { Join } from './pages/Join';
+import { Login } from './pages/Login';
+import { Signup } from './pages/Signup';
+import { Dashboard } from './pages/Dashboard';
 
 
 function App() {
@@ -26,7 +29,10 @@ function App() {
           <Route path="/students" element={<Student />} />
           <Route path="/events" element={<Events />} />
           <Route path="/contact" element={<Contact />} />
-           <Route path="/join" element={<Join />} />
+          <Route path="/join" element={<Join />} />
+          <Route path="/login" element={<Login />} />
+          <Route path="/signup" element={<Signup />} />
+          <Route path="/dashboard/:role" element={<Dashboard />} />
 
         </Route>
       </Routes>

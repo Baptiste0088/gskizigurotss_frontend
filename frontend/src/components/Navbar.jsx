@@ -5,9 +5,9 @@ import './Navbar.css';
 import logo from '../assets/logo.jpeg'; // change to your real logo path
 
 const labels = {
-  en: { home: 'Home', about: 'About Us', academics: 'Academics', admission: 'Admission', life: 'Student Life', news: 'News & Events', contact: 'Contact', join: 'Join Us', lang: 'Language' },
-  fr: { home: 'Accueil', about: 'À propos', academics: 'Académique', admission: 'Admission', life: 'Vie étudiante', news: 'Actualités', contact: 'Contact', join: 'Nous rejoindre', lang: 'Langue' },
-  rw: { home: 'Ahabanza', about: 'Abo turi bo', academics: 'Amashami', admission: 'Kwiyandikisha', life: 'Ubuzima bw’abanyeshuri', news: 'Amakuru', contact: 'Twandikire', join: 'Iyandikishe', lang: 'Ururimi' },
+  en: { home: 'Home', about: 'About Us', academics: 'Academics', admission: 'Admission', life: 'Student Life', news: 'News & Events', contact: 'Contact', join: 'Join Us', login: 'Login', lang: 'Language' },
+  fr: { home: 'Accueil', about: 'À propos', academics: 'Académique', admission: 'Admission', life: 'Vie étudiante', news: 'Actualités', contact: 'Contact', join: 'Nous rejoindre', login: 'Connexion', lang: 'Langue' },
+  rw: { home: 'Ahabanza', about: 'Abo turi bo', academics: 'Amashami', admission: 'Kwiyandikisha', life: 'Ubuzima bw’abanyeshuri', news: 'Amakuru', contact: 'Twandikire', join: 'Iyandikishe', login: 'Injira', lang: 'Ururimi' },
 };
 
 const links = [
@@ -49,6 +49,7 @@ export default function Navbar() {
           </NavLink>
         ))}
         <Link to="/admission" className="site-nav-join" onClick={() => setOpen(false)}>{t.join}</Link>
+        <Link to="/login" className="site-nav-login" onClick={() => setOpen(false)}>{t.login}</Link>
         <label>
           <span className="sr-only">{t.lang}</span>
           <select value={lang} onChange={(e) => setLang(e.target.value)}>
