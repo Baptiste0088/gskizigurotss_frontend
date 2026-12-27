@@ -70,7 +70,7 @@ const ROLE_CONFIG = {
 
 const USERS_API_URL = 'http://localhost:5000/api/users';
 
-export function Dashboard() {
+export function Dashboard({ role: roleOverride }) {
   const { role } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -80,7 +80,21 @@ export function Dashboard() {
   const [updatingUserId, setUpdatingUserId] = useState('');
   const [usersNotice, setUsersNotice] = useState('');
   const [statusSelections, setStatusSelections] = useState({});
-  const normalizedRole = String(role || '').toLowerCase();
+  const [assignedParent, setAssignedParent] = useState(null);
+  const [classes, setClasses] = useState([]);
+  const [classesLoading, setClassesLoading] = useState(false);
+  const [selectedClass, setSelectedClass] = useState(null);
+  const [classStudents, setClassStudents] = useState([]);
+  const [classStudentsLoading, setClassStudentsLoading] = useState(false);
+  const [selectedStudent, setSelectedStudent] = useState(null);
+  const [assigningStudent, setAssigningStudent] = useState(false);
+  const [viewedParent, setViewedParent] = useState(null);
+  const [parentStudents, setParentStudents] = useState([]);
+  const [parentStudentsLoading, setParentStudentsLoading] = useState(false);
+  const [viewedStudent, setViewedStudent] = useState(null);
+  const [studentPayments, setStudentPayments] = useState([]);
+  const [studentPaymentsLoading, setStudentPaymentsLoading] = useState(false);
+  const normalizedRole = String(roleOverride || role || '').toLowerCase();
   const config = ROLE_CONFIG[normalizedRole];
 
   useEffect(() => {
@@ -122,6 +136,202 @@ export function Dashboard() {
     loadUsers();
     return () => controller.abort();
   }, [normalizedRole]);
+
+  useEffect(() => {
+    if (normalizedRole !== 'parent') return undefined;
+
+    let authUser = location.state?.user;
+    if (!authUser) {
+      try {
+        authUser = JSON.parse(
+          localStorage.getItem('authenticatedUser') ||
+          sessionStorage.getItem('authenticatedUser') ||
+          '{}',
+        );
+      } catch {
+        authUser = {};
+      }
+    }
+
+    const parentId =
+      authUser?.parent_id ||
+      authUser?.parentId ||
+      authUser?.parent_code ||
+      authUser?.parentCode ||
+      authUser?.code ||
+      authUser?.parent?.id ||
+      authUser?.user_id ||
+      authUser?.userId ||
+      authUser?.id ||
+      'GSKZGR014';
+    if (!parentId) {
+      setParentStudents([]);
+      setParentStudentsLoading(false);
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const loadParentStudents = async () => {
+      setParentStudentsLoading(true);
+      try {
+        const response = await fetch(
+          `http://localhost:5000/api/parents/${encodeURIComponent(parentId)}/students`,
+          { signal: controller.signal },
+        );
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.message || 'Failed to retrieve assigned students');
+        }
+        setParentStudents(
+          Array.isArray(data.students)
+            ? data.students
+            : Array.isArray(data.assigned_students)
+              ? data.assigned_students
+              : [],
+        );
+      } catch (error) {
+        if (error.name !== 'AbortError') setParentStudents([]);
+      } finally {
+        if (!controller.signal.aborted) setParentStudentsLoading(false);
+      }
+    };
+
+    loadParentStudents();
+    return () => controller.abort();
+  }, [normalizedRole, location.state]);
+
+  const openParentStudentsModal = async (parentUser) => {
+    setViewedParent(parentUser);
+    setParentStudents([]);
+    setParentStudentsLoading(true);
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/parents/${encodeURIComponent(parentUser.id)}/students`,
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to retrieve assigned students');
+      }
+      setParentStudents(
+        Array.isArray(data.students)
+          ? data.students
+          : Array.isArray(data.assigned_students)
+            ? data.assigned_students
+            : [],
+      );
+    } catch (error) {
+      setParentStudents([]);
+      setUsersError(error.message === 'Failed to fetch'
+        ? 'Cannot reach the parent students API.'
+        : error.message);
+    } finally {
+      setParentStudentsLoading(false);
+    }
+  };
+
+  const openStudentPayments = async (student) => {
+    setViewedStudent(student);
+    setStudentPayments([]);
+    setStudentPaymentsLoading(true);
+    try {
+      const studentId = student.sdms_code || student.student_id || student.id;
+      const response = await fetch(
+        `http://localhost:5000/api/students/${encodeURIComponent(studentId)}/payments`,
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to retrieve student payments');
+      }
+      setViewedStudent(data.student || student);
+      setStudentPayments(Array.isArray(data.payments) ? data.payments : []);
+    } catch (error) {
+      setStudentPayments([]);
+      setUsersError(error.message === 'Failed to fetch'
+        ? 'Cannot reach the student payments API.'
+        : error.message);
+    } finally {
+      setStudentPaymentsLoading(false);
+    }
+  };
+
+  const openAssignedStudentModal = async (parentUser) => {
+    setAssignedParent(parentUser);
+    setSelectedClass(null);
+    setClassStudents([]);
+    setSelectedStudent(null);
+    setClassesLoading(true);
+    try {
+      const response = await fetch('http://localhost:5000/api/classes');
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to retrieve classes');
+      }
+      setClasses(Array.isArray(data.classes) ? data.classes : []);
+    } catch (error) {
+      setClasses([]);
+      setUsersError(error.message === 'Failed to fetch'
+        ? 'Cannot reach the classes API.'
+        : error.message);
+    } finally {
+      setClassesLoading(false);
+    }
+  };
+
+  const loadClassStudents = async (classRecord) => {
+    setSelectedClass(classRecord);
+    setSelectedStudent(null);
+    setClassStudentsLoading(true);
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/classes/${encodeURIComponent(classRecord.id)}/students`,
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to retrieve students');
+      }
+      setClassStudents(Array.isArray(data.students) ? data.students : []);
+    } catch (error) {
+      setClassStudents([]);
+      setUsersError(error.message === 'Failed to fetch'
+        ? 'Cannot reach the students API.'
+        : error.message);
+    } finally {
+      setClassStudentsLoading(false);
+    }
+  };
+
+  const assignStudentToParent = async () => {
+    if (!assignedParent || !selectedClass || !selectedStudent) return;
+
+    setAssigningStudent(true);
+    setUsersError('');
+    setUsersNotice('');
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/parents/${encodeURIComponent(assignedParent.id)}/students`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            parent_id: assignedParent.id,
+            student_id: selectedStudent,
+          }),
+        },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        throw new Error(data.message || 'Failed to assign student');
+      }
+      setUsersNotice(data.message || 'Student assigned successfully.');
+      setAssignedParent(null);
+    } catch (error) {
+      setUsersError(error.message === 'Failed to fetch'
+        ? 'Cannot reach the parent-student assignment API.'
+        : error.message);
+    } finally {
+      setAssigningStudent(false);
+    }
+  };
 
   const updateUserStatus = async (userId, status) => {
     setUpdatingUserId(userId);
@@ -200,44 +410,247 @@ export function Dashboard() {
     navigate('/login', { replace: true });
   };
 
+  const isAdminUsersPage =
+    normalizedRole === 'admin' &&
+    ['/dashboard/admin/users', '/dashboard/admin/parent-student'].includes(location.pathname);
+  const isParentStudentPage =
+    normalizedRole === 'admin' && location.pathname === '/dashboard/admin/parent-student';
+  const isParentStudentsPage =
+    normalizedRole === 'parent' && location.pathname === '/dashboard/parent/students';
+  const isParentPaymentsPage =
+    normalizedRole === 'parent' && location.pathname === '/dashboard/parent/payments';
+  const displayedUsers = isParentStudentPage
+    ? users.filter((userRecord) =>
+        String(userRecord.role || '').trim().toLowerCase().includes('parent'),
+      )
+    : users;
+
   return (
     <main className="dashboard-page">
       <section className="dashboard-shell">
-        <header className="dashboard-header">
-          <div>
-            <p className="dashboard-role">{roleLabel}</p>
-            <h1>{config.title}</h1>
-            <p>{config.description}</p>
+        {!isAdminUsersPage && !isParentStudentsPage && !isParentPaymentsPage && (
+          <>
+            <header className="dashboard-header">
+              <div>
+                <p className="dashboard-role">{roleLabel}</p>
+                <h1>{config.title}</h1>
+                <p>{config.description}</p>
+              </div>
+              <button type="button" className="dashboard-logout" onClick={handleLogout}>
+                Sign out
+              </button>
+            </header>
+
+            <div className="dashboard-welcome">
+              <span>Welcome,</span>
+              <strong>{displayName}</strong>
+            </div>
+
+            <div className="dashboard-grid">
+              {config.cards.map(([title, description]) => (
+                <article className="dashboard-card" key={title}>
+                  <h2>{title}</h2>
+                  <p>{description}</p>
+                  <button type="button">Open</button>
+                </article>
+              ))}
+            </div>
+          </>
+        )}
+
+        {normalizedRole === 'parent' && isParentStudentsPage && (
+          <section className="users-panel" aria-labelledby="parent-students-title">
+            <div className="users-panel-header">
+              <div>
+                <p className="users-kicker">My students</p>
+                <h2 id="parent-students-title">Assigned students</h2>
+              </div>
+              <strong className="users-count">
+                {parentStudentsLoading
+                  ? 'Loading...'
+                  : `${parentStudents.length} student${parentStudents.length === 1 ? '' : 's'}`}
+              </strong>
+            </div>
+            {parentStudentsLoading ? (
+              <p className="users-empty">Loading assigned students...</p>
+            ) : parentStudents.length === 0 ? (
+              <p className="users-empty">No assigned students found.</p>
+            ) : (
+              <div className="users-table-wrap">
+                <table className="users-table">
+                  <thead>
+                    <tr>
+                      <th>SDMS code</th>
+                      <th>Full name</th>
+                      <th>Class</th>
+                      <th>Email</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parentStudents.map((student, index) => (
+                      <tr key={student.sdms_code || student.id || index}>
+                        <td data-label="SDMS code">
+                          {student.sdms_code || student.student_id || student.id || '-'}
+                        </td>
+                        <td data-label="Full name">
+                          {student.full_name || student.full_names || '-'}
+                        </td>
+                        <td data-label="Class">
+                          {student.class_name || student.class_id || '-'}
+                        </td>
+                        <td data-label="Email">{student.email || '-'}</td>
+                        <td data-label="Action">
+                          <button
+                            type="button"
+                            className="approve-user"
+                            onClick={() => openStudentPayments(student)}
+                          >
+                            View payments
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
+
+        {viewedStudent && (
+          <div
+            className="bursar-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setViewedStudent(null);
+            }}
+          >
+            <section
+              className="bursar-class-modal bursar-payment-history-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="student-payments-title"
+            >
+              <div className="bursar-modal-header">
+                <h2 id="student-payments-title">
+                  Payments - {viewedStudent.full_name || viewedStudent.sdms_code}
+                </h2>
+                <button
+                  type="button"
+                  className="bursar-modal-close"
+                  aria-label="Close student payments"
+                  onClick={() => setViewedStudent(null)}
+                >
+                  ×
+                </button>
+              </div>
+              {studentPaymentsLoading ? (
+                <p className="bursar-empty">Loading payments...</p>
+              ) : studentPayments.length === 0 ? (
+                <p className="bursar-empty">No payments found for this student.</p>
+              ) : (
+                <div className="bursar-table-wrap">
+                  <table className="bursar-table">
+                    <thead>
+                      <tr>
+                        <th>Payment ID</th>
+                        <th>Amount</th>
+                        <th>Term</th>
+                        <th>Academic year</th>
+                        <th>REAM/Paper</th>
+                        <th>School Badge</th>
+                        <th>Student Card</th>
+                        <th>Discipline Card</th>
+                        <th>Toilet Paper</th>
+                        <th>Plate with Fork</th>
+                        <th>Created at</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {studentPayments.map((payment) => (
+                        <tr key={payment.id}>
+                          <td>{payment.id}</td>
+                          <td>RWF {Number(payment.paid_amount || 0).toLocaleString('en-US')}</td>
+                          <td>{payment.term || '-'}</td>
+                          <td>{payment.academic_year || payment.year || '-'}</td>
+                          <td>{payment.ream_paper_status || payment.payment_details?.ream_paper_status || '-'}</td>
+                          <td>{payment.school_badge_status || payment.payment_details?.school_badge_status || '-'}</td>
+                          <td>{payment.student_card_status || payment.payment_details?.student_card_status || '-'}</td>
+                          <td>{payment.discipline_card_status || payment.payment_details?.discipline_card_status || '-'}</td>
+                          <td>{payment.toilet_paper_status || payment.payment_details?.toilet_paper_status || '-'}</td>
+                          <td>{payment.plate_with_fork_status || payment.payment_details?.plate_with_fork_status || '-'}</td>
+                          <td>{payment.created_at ? new Date(payment.created_at).toLocaleString() : '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
           </div>
-          <button type="button" className="dashboard-logout" onClick={handleLogout}>
-            Sign out
-          </button>
-        </header>
+        )}
 
-        <div className="dashboard-welcome">
-          <span>Welcome,</span>
-          <strong>{displayName}</strong>
-        </div>
-
-        <div className="dashboard-grid">
-          {config.cards.map(([title, description]) => (
-            <article className="dashboard-card" key={title}>
-              <h2>{title}</h2>
-              <p>{description}</p>
-              <button type="button">Open</button>
-            </article>
-          ))}
-        </div>
+        {normalizedRole === 'parent' && isParentPaymentsPage && (
+          <section className="users-panel" aria-labelledby="parent-payments-title">
+            <div className="users-panel-header">
+              <div>
+                <p className="users-kicker">Payments</p>
+                <h2 id="parent-payments-title">Student payments</h2>
+              </div>
+            </div>
+            {parentStudentsLoading ? (
+              <p className="users-empty">Loading student payments...</p>
+            ) : parentStudents.length === 0 ? (
+              <p className="users-empty">No student payment records found.</p>
+            ) : (
+              <div className="users-table-wrap">
+                <table className="users-table">
+                  <thead>
+                    <tr>
+                      <th>SDMS code</th>
+                      <th>Student</th>
+                      <th>Class</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parentStudents.map((student, index) => (
+                      <tr key={student.sdms_code || student.id || index}>
+                        <td>{student.sdms_code || student.student_id || student.id || '-'}</td>
+                        <td>{student.full_name || student.full_names || '-'}</td>
+                        <td>{student.class_name || student.class_id || '-'}</td>
+                        <td>
+                          <button
+                            type="button"
+                            className="approve-user"
+                            onClick={() => openStudentPayments(student)}
+                          >
+                            View payments
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </section>
+        )}
 
         {normalizedRole === 'admin' && (
           <section className="users-panel" aria-labelledby="users-title">
             <div className="users-panel-header">
               <div>
                 <p className="users-kicker">System users</p>
-                <h2 id="users-title">All registered users</h2>
+                <h2 id="users-title">
+                  {isParentStudentPage ? 'All parents' : 'All registered users'}
+                </h2>
               </div>
               <strong className="users-count">
-                {usersLoading ? 'Loading...' : `${users.length} user${users.length === 1 ? '' : 's'}`}
+                {usersLoading
+                  ? 'Loading...'
+                  : `${displayedUsers.length} ${isParentStudentPage ? 'parent' : 'user'}${displayedUsers.length === 1 ? '' : 's'}`}
               </strong>
             </div>
 
@@ -246,11 +659,13 @@ export function Dashboard() {
               <div className="users-success" role="status">{usersNotice}</div>
             )}
 
-            {!usersLoading && !usersError && users.length === 0 && (
-              <p className="users-empty">No registered users found.</p>
+            {!usersLoading && !usersError && displayedUsers.length === 0 && (
+              <p className="users-empty">
+                {isParentStudentPage ? 'No registered parents found.' : 'No registered users found.'}
+              </p>
             )}
 
-            {!usersLoading && users.length > 0 && (
+            {!usersLoading && displayedUsers.length > 0 && (
               <div className="users-table-wrap">
                 <table className="users-table">
                   <thead>
@@ -261,11 +676,11 @@ export function Dashboard() {
                       <th>Email</th>
                       <th>Role</th>
                       <th>Status</th>
-                      <th>Action</th>
+                      <th>{isParentStudentPage ? 'Assigned student' : 'Action'}</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {users.map((userRecord) => (
+                    {displayedUsers.map((userRecord) => (
                       <tr key={userRecord.id}>
                         <td data-label="ID">{userRecord.id}</td>
                         <td data-label="Full name">{userRecord.full_name || '-'}</td>
@@ -280,36 +695,55 @@ export function Dashboard() {
                           </span>
                         </td>
                         <td data-label="Action">
-                          <div className="status-action">
-                            <select
-                              value={statusSelections[userRecord.id] || userRecord.status || 'Pending'}
-                              onChange={(event) =>
-                                setStatusSelections((current) => ({
-                                  ...current,
-                                  [userRecord.id]: event.target.value,
-                                }))
-                              }
-                              aria-label={`Status for ${userRecord.full_name || userRecord.id}`}
-                            >
-                              <option value="Pending">Pending</option>
-                              <option value="Approved">Approved</option>
-                              <option value="Rejected">Rejected</option>
-                              <option value="Active">Active</option>
-                            </select>
-                            <button
-                              type="button"
-                              className="approve-user"
-                              onClick={() =>
-                                updateUserStatus(
-                                  userRecord.id,
-                                  statusSelections[userRecord.id] || userRecord.status || 'Pending',
-                                )
-                              }
-                              disabled={updatingUserId === userRecord.id}
-                            >
-                              {updatingUserId === userRecord.id ? 'Saving...' : 'Update'}
-                            </button>
-                          </div>
+                          {isParentStudentPage ? (
+                            <div className="status-action">
+                              <button
+                                type="button"
+                                className="approve-user"
+                                onClick={() => openAssignedStudentModal(userRecord)}
+                              >
+                                Assigned student
+                              </button>
+                              <button
+                                type="button"
+                                className="approve-user"
+                                onClick={() => openParentStudentsModal(userRecord)}
+                              >
+                                View student
+                              </button>
+                            </div>
+                          ) : (
+                            <div className="status-action">
+                              <select
+                                value={statusSelections[userRecord.id] || userRecord.status || 'Pending'}
+                                onChange={(event) =>
+                                  setStatusSelections((current) => ({
+                                    ...current,
+                                    [userRecord.id]: event.target.value,
+                                  }))
+                                }
+                                aria-label={`Status for ${userRecord.full_name || userRecord.id}`}
+                              >
+                                <option value="Pending">Pending</option>
+                                <option value="Approved">Approved</option>
+                                <option value="Rejected">Rejected</option>
+                                <option value="Active">Active</option>
+                              </select>
+                              <button
+                                type="button"
+                                className="approve-user"
+                                onClick={() =>
+                                  updateUserStatus(
+                                    userRecord.id,
+                                    statusSelections[userRecord.id] || userRecord.status || 'Pending',
+                                  )
+                                }
+                                disabled={updatingUserId === userRecord.id}
+                              >
+                                {updatingUserId === userRecord.id ? 'Saving...' : 'Update'}
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -318,6 +752,168 @@ export function Dashboard() {
               </div>
             )}
           </section>
+        )}
+
+        {assignedParent && (
+          <div
+            className="bursar-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setAssignedParent(null);
+            }}
+          >
+            <section
+              className="bursar-class-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="assigned-student-title"
+            >
+              <div className="bursar-modal-header">
+                <h2 id="assigned-student-title">
+                  Assign student - {assignedParent.full_name || assignedParent.email || assignedParent.id}
+                </h2>
+                <button
+                  type="button"
+                  className="bursar-modal-close"
+                  aria-label="Close class list"
+                  onClick={() => setAssignedParent(null)}
+                >
+                  ×
+                </button>
+              </div>
+
+              {classesLoading ? (
+                <p className="bursar-empty">Loading classes...</p>
+              ) : classes.length === 0 ? (
+                <p className="bursar-empty">No classes found.</p>
+              ) : (
+                <div className="assigned-class-layout">
+                  <label className="assigned-class-select">
+                    Select class
+                    <select
+                      value={selectedClass?.id || ''}
+                      onChange={(event) => {
+                        const classRecord = classes.find(
+                          (item) => String(item.id) === event.target.value,
+                        );
+                        if (classRecord) loadClassStudents(classRecord);
+                      }}
+                    >
+                      <option value="">Select a class</option>
+                      {classes.map((classRecord) => (
+                        <option key={classRecord.id} value={classRecord.id}>
+                          {classRecord.class_name || classRecord.name || classRecord.id}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="assigned-class-students">
+                    {selectedClass ? (
+                      <>
+                        <h3>{selectedClass.class_name || selectedClass.name}</h3>
+                        {classStudentsLoading ? (
+                          <p className="bursar-empty">Loading students...</p>
+                        ) : classStudents.length === 0 ? (
+                          <p className="bursar-empty">No students in this class.</p>
+                        ) : (
+                          <div className="assigned-student-actions">
+                            <label>
+                              Select student
+                              <select
+                                value={selectedStudent || ''}
+                                onChange={(event) => setSelectedStudent(event.target.value)}
+                              >
+                                <option value="">Select a student</option>
+                                {classStudents.map((student) => {
+                                  const studentId = student.sdms_code || student.id;
+                                  return (
+                                    <option key={studentId} value={studentId}>
+                                      {student.full_name || student.full_names || studentId}
+                                      {student.sdms_code ? ` - ${student.sdms_code}` : ''}
+                                    </option>
+                                  );
+                                })}
+                              </select>
+                            </label>
+                            <button
+                              type="button"
+                              className="approve-user"
+                              onClick={assignStudentToParent}
+                              disabled={assigningStudent || !selectedStudent}
+                            >
+                              {assigningStudent ? 'Assigning...' : 'Assign'}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <p className="bursar-empty">Select a class to view its students.</p>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        )}
+
+        {viewedParent && (
+          <div
+            className="bursar-modal-backdrop"
+            role="presentation"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setViewedParent(null);
+            }}
+          >
+            <section
+              className="bursar-class-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="parent-students-title"
+            >
+              <div className="bursar-modal-header">
+                <h2 id="parent-students-title">
+                  Assigned students - {viewedParent.full_name || viewedParent.email || viewedParent.id}
+                </h2>
+                <button
+                  type="button"
+                  className="bursar-modal-close"
+                  aria-label="Close student list"
+                  onClick={() => setViewedParent(null)}
+                >
+                  ×
+                </button>
+              </div>
+
+              {parentStudentsLoading ? (
+                <p className="bursar-empty">Loading students...</p>
+              ) : parentStudents.length === 0 ? (
+                <p className="bursar-empty">No assigned students found.</p>
+              ) : (
+                <div className="bursar-table-wrap">
+                  <table className="bursar-table">
+                    <thead>
+                      <tr>
+                        <th>SDMS code</th>
+                        <th>Full name</th>
+                        <th>Class</th>
+                        <th>Email</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {parentStudents.map((student, index) => (
+                        <tr key={student.sdms_code || student.id || index}>
+                          <td>{student.sdms_code || student.student_id || student.id || '-'}</td>
+                          <td>{student.full_name || student.full_names || '-'}</td>
+                          <td>{student.class_name || student.class_id || '-'}</td>
+                          <td>{student.email || '-'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+          </div>
         )}
       </section>
     </main>

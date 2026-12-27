@@ -13,6 +13,11 @@ import { Join } from './pages/Join';
 import { Login } from './pages/Login';
 import { Signup } from './pages/Signup';
 import { Dashboard } from './pages/Dashboard';
+import { AdminLayout } from './pages/AdminLayout';
+import { ParentLayout } from './pages/ParentLayout';
+import { BursarLayout } from './pages/BursarLayout';
+import { BursarClasses } from './pages/BursarClasses';
+import { BursarStudents } from './pages/BursarStudents';
 
 
 function App() {
@@ -32,6 +37,26 @@ function App() {
           <Route path="/join" element={<Join />} />
           <Route path="/login" element={<Login />} />
           <Route path="/signup" element={<Signup />} />
+          <Route path="/dashboard/bursar" element={<BursarLayout />}>
+            <Route index element={<Dashboard role="bursar" />} />
+            <Route path="classes" element={<BursarClasses />} />
+            <Route path="students" element={<BursarStudents />} />
+          </Route>
+          <Route path="/dashboard/admin" element={<AdminLayout />}>
+            <Route index element={<Dashboard role="admin" />} />
+            <Route path="users" element={<Dashboard role="admin" />} />
+            <Route path="approvals" element={<Dashboard role="admin" />} />
+            <Route path="reports" element={<Dashboard role="admin" />} />
+            <Route path="parent-student" element={<Dashboard role="admin" />} />
+            <Route path="teacher-class" element={<Dashboard role="admin" />} />
+            <Route path="admission" element={<Dashboard role="admin" />} />
+          </Route>
+          <Route path="/dashboard/parent" element={<ParentLayout />}>
+            <Route index element={<Dashboard role="parent" />} />
+            <Route path="students" element={<Dashboard role="parent" />} />
+            <Route path="progress" element={<Dashboard role="parent" />} />
+            <Route path="payments" element={<Dashboard role="parent" />} />
+          </Route>
           <Route path="/dashboard/:role" element={<Dashboard />} />
 
         </Route>
