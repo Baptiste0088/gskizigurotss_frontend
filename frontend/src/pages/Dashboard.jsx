@@ -94,6 +94,7 @@ export function Dashboard({ role: roleOverride }) {
   const [viewedStudent, setViewedStudent] = useState(null);
   const [studentPayments, setStudentPayments] = useState([]);
   const [studentPaymentsLoading, setStudentPaymentsLoading] = useState(false);
+  const [studentRequiredFee, setStudentRequiredFee] = useState(0);
   const normalizedRole = String(roleOverride || role || '').toLowerCase();
   const config = ROLE_CONFIG[normalizedRole];
 
@@ -232,18 +233,28 @@ export function Dashboard({ role: roleOverride }) {
   const openStudentPayments = async (student) => {
     setViewedStudent(student);
     setStudentPayments([]);
+    setStudentRequiredFee(0);
     setStudentPaymentsLoading(true);
     try {
       const studentId = student.sdms_code || student.student_id || student.id;
-      const response = await fetch(
-        `http://localhost:5000/api/students/${encodeURIComponent(studentId)}/payments`,
-      );
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
+      const [paymentsResponse, feeResponse] = await Promise.all([
+        fetch(`http://localhost:5000/api/students/${encodeURIComponent(studentId)}/payments`),
+        student.class_id
+          ? fetch(`http://localhost:5000/api/classes/${encodeURIComponent(student.class_id)}`)
+          : Promise.resolve(null),
+      ]);
+      const data = await paymentsResponse.json().catch(() => ({}));
+      if (!paymentsResponse.ok) {
         throw new Error(data.message || 'Failed to retrieve student payments');
       }
       setViewedStudent(data.student || student);
       setStudentPayments(Array.isArray(data.payments) ? data.payments : []);
+
+      if (feeResponse) {
+        const feeData = await feeResponse.json().catch(() => ({}));
+        const feeClass = feeData.class || feeData;
+        setStudentRequiredFee(Number(feeClass?.school_fees || 0));
+      }
     } catch (error) {
       setStudentPayments([]);
       setUsersError(error.message === 'Failed to fetch'
@@ -547,45 +558,77 @@ export function Dashboard({ role: roleOverride }) {
               </div>
               {studentPaymentsLoading ? (
                 <p className="bursar-empty">Loading payments...</p>
-              ) : studentPayments.length === 0 ? (
-                <p className="bursar-empty">No payments found for this student.</p>
               ) : (
-                <div className="bursar-table-wrap">
-                  <table className="bursar-table">
-                    <thead>
-                      <tr>
-                        <th>Payment ID</th>
-                        <th>Amount</th>
-                        <th>Term</th>
-                        <th>Academic year</th>
-                        <th>REAM/Paper</th>
-                        <th>School Badge</th>
-                        <th>Student Card</th>
-                        <th>Discipline Card</th>
-                        <th>Toilet Paper</th>
-                        <th>Plate with Fork</th>
-                        <th>Created at</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {studentPayments.map((payment) => (
-                        <tr key={payment.id}>
-                          <td>{payment.id}</td>
-                          <td>RWF {Number(payment.paid_amount || 0).toLocaleString('en-US')}</td>
-                          <td>{payment.term || '-'}</td>
-                          <td>{payment.academic_year || payment.year || '-'}</td>
-                          <td>{payment.ream_paper_status || payment.payment_details?.ream_paper_status || '-'}</td>
-                          <td>{payment.school_badge_status || payment.payment_details?.school_badge_status || '-'}</td>
-                          <td>{payment.student_card_status || payment.payment_details?.student_card_status || '-'}</td>
-                          <td>{payment.discipline_card_status || payment.payment_details?.discipline_card_status || '-'}</td>
-                          <td>{payment.toilet_paper_status || payment.payment_details?.toilet_paper_status || '-'}</td>
-                          <td>{payment.plate_with_fork_status || payment.payment_details?.plate_with_fork_status || '-'}</td>
-                          <td>{payment.created_at ? new Date(payment.created_at).toLocaleString() : '-'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                <>
+                  <div className="bursar-stat-grid">
+                    <article>
+                      <span>Required fee</span>
+                      <strong>RWF {studentRequiredFee.toLocaleString('en-US')}</strong>
+                    </article>
+                    <article>
+                      <span>Paid amount</span>
+                      <strong>
+                        RWF {studentPayments.reduce(
+                          (total, payment) => total + Number(payment.paid_amount || 0),
+                          0,
+                        ).toLocaleString('en-US')}
+                      </strong>
+                    </article>
+                    <article>
+                      <span>Unpaid amount</span>
+                      <strong>
+                        RWF {Math.max(
+                          studentRequiredFee -
+                          studentPayments.reduce(
+                            (total, payment) => total + Number(payment.paid_amount || 0),
+                            0,
+                          ),
+                          0,
+                        ).toLocaleString('en-US')}
+                      </strong>
+                    </article>
+                  </div>
+                  {studentPayments.length === 0 ? (
+                    <p className="bursar-empty">No payments found for this student.</p>
+                  ) : (
+                    <div className="bursar-table-wrap">
+                      <table className="bursar-table">
+                        <thead>
+                          <tr>
+                            <th>Payment ID</th>
+                            <th>Paid Amount</th>
+                            <th>Term</th>
+                            <th>Academic year</th>
+                            <th>REAM/Paper</th>
+                            <th>School Badge</th>
+                            <th>Student Card</th>
+                            <th>Discipline Card</th>
+                            <th>Toilet Paper</th>
+                            <th>Plate with Fork</th>
+                            <th>Created at</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {studentPayments.map((payment) => (
+                            <tr key={payment.id}>
+                              <td>{payment.id}</td>
+                              <td>RWF {Number(payment.paid_amount || 0).toLocaleString('en-US')}</td>
+                              <td>{payment.term || '-'}</td>
+                              <td>{payment.academic_year || payment.year || '-'}</td>
+                              <td>{payment.ream_paper_status || payment.payment_details?.ream_paper_status || '-'}</td>
+                              <td>{payment.school_badge_status || payment.payment_details?.school_badge_status || '-'}</td>
+                              <td>{payment.student_card_status || payment.payment_details?.student_card_status || '-'}</td>
+                              <td>{payment.discipline_card_status || payment.payment_details?.discipline_card_status || '-'}</td>
+                              <td>{payment.toilet_paper_status || payment.payment_details?.toilet_paper_status || '-'}</td>
+                              <td>{payment.plate_with_fork_status || payment.payment_details?.plate_with_fork_status || '-'}</td>
+                              <td>{payment.created_at ? new Date(payment.created_at).toLocaleString() : '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </>
               )}
             </section>
           </div>

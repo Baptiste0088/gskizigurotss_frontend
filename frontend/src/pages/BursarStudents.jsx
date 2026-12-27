@@ -31,6 +31,16 @@ export function BursarStudents() {
   });
   const [savingPayment, setSavingPayment] = useState(false);
   const [editingPayment, setEditingPayment] = useState(null);
+  const [showAddStudent, setShowAddStudent] = useState(false);
+  const [savingStudent, setSavingStudent] = useState(false);
+  const [studentForm, setStudentForm] = useState({
+    sdms_code: '',
+    full_name: '',
+    email: '',
+    class_id: classId,
+  });
+  const [currentPage, setCurrentPage] = useState(1);
+  const rowsPerPage = 10;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -50,8 +60,11 @@ export function BursarStudents() {
         if (!studentsResponse.ok) {
           throw new Error(studentsData.message || 'Failed to retrieve students');
         }
-        setStudents(Array.isArray(studentsData.students) ? studentsData.students : []);
-        setClasses(Array.isArray(classesData.classes) ? classesData.classes : []);
+        const loadedStudents = Array.isArray(studentsData.students) ? studentsData.students : [];
+        const loadedClasses = Array.isArray(classesData.classes) ? classesData.classes : [];
+        setStudents(loadedStudents);
+        setClasses(loadedClasses);
+
       } catch (loadError) {
         if (loadError.name !== 'AbortError') setError(loadError.message);
       } finally {
@@ -71,6 +84,11 @@ export function BursarStudents() {
         .includes(query),
     );
   }, [search, students]);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / rowsPerPage));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const startIndex = (safeCurrentPage - 1) * rowsPerPage;
+  const visibleRows = rows.slice(startIndex, startIndex + rowsPerPage);
 
   const selectedClass = classes.find((item) => item.id === classId);
 
@@ -92,10 +110,19 @@ export function BursarStudents() {
         feesResponse.json().catch(() => ({})),
         paymentsResponse.json().catch(() => ({})),
       ]);
-      setFees(feesResponse.ok ? (feesData.class || feesData) : null);
-      setPayments(paymentsResponse.ok && Array.isArray(paymentsData.payments)
+      const responseClass = feesResponse.ok
+        ? (feesData.class || feesData.data || feesData)
+        : null;
+      const matchingClass = classes.find((item) =>
+        String(item.id) === String(studentClassId),
+      );
+      setFees(responseClass?.school_fees !== undefined
+        ? responseClass
+        : matchingClass || null);
+      const loadedPayments = paymentsResponse.ok && Array.isArray(paymentsData.payments)
         ? paymentsData.payments
-        : []);
+        : [];
+      setPayments(loadedPayments);
       if (!feesResponse.ok) setError(feesData.message || 'Failed to retrieve fees');
       if (!paymentsResponse.ok) setError(paymentsData.message || 'Failed to retrieve payments');
     } catch (loadError) {
@@ -143,6 +170,46 @@ export function BursarStudents() {
       toilet_paper_status: payment.toilet_paper_status || payment.payment_details?.toilet_paper_status || '',
       plate_with_fork_status: payment.plate_with_fork_status || payment.payment_details?.plate_with_fork_status || '',
     });
+  };
+
+  const updateStudentForm = (event) => {
+    const { name, value } = event.target;
+    setStudentForm((current) => ({ ...current, [name]: value }));
+  };
+
+  const addStudent = async (event) => {
+    event.preventDefault();
+    setSavingStudent(true);
+    setError('');
+    try {
+      const response = await fetch(STUDENTS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sdms_code: studentForm.sdms_code.trim(),
+          full_names: studentForm.full_name.trim(),
+          email: studentForm.email.trim(),
+          class_id: studentForm.class_id,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Failed to create student');
+
+      const createdStudent = data.student || data;
+      setStudents((current) => [createdStudent, ...current]);
+      setCurrentPage(1);
+      setStudentForm({
+        sdms_code: '',
+        full_name: '',
+        email: '',
+        class_id: classId,
+      });
+      setShowAddStudent(false);
+    } catch (saveError) {
+      setError(saveError.message);
+    } finally {
+      setSavingStudent(false);
+    }
   };
 
   const recordPayment = async (event) => {
@@ -201,13 +268,21 @@ export function BursarStudents() {
       <section className="bursar-panel">
         <div className="bursar-panel-toolbar">
           <h2>Student directory</h2>
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search student"
-            aria-label="Search students"
-          />
+          <div className="bursar-panel-toolbar-actions">
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setCurrentPage(1);
+              }}
+              placeholder="Search student"
+              aria-label="Search students"
+            />
+            <button type="button" className="bursar-primary" onClick={() => setShowAddStudent(true)}>
+              Add student
+            </button>
+          </div>
         </div>
         <div className="bursar-table-wrap">
           <table className="bursar-table">
@@ -221,12 +296,15 @@ export function BursarStudents() {
               </tr>
             </thead>
             <tbody>
-              {rows.map((student) => (
-                <tr key={student.sdms_code || student.id}>
-                  <td data-label="SDMS code"><strong>{student.sdms_code || student.id || '-'}</strong></td>
-                  <td data-label="Full name">{student.full_name || '-'}</td>
-                  <td data-label="Email">{student.email || '-'}</td>
-                  <td data-label="Class">{student.class_name || student.class_id || '-'}</td>
+              {visibleRows.map((student) => (
+                (() => {
+                  const studentId = student.sdms_code || student.id;
+                  return (
+                    <tr key={studentId}>
+                      <td data-label="SDMS code"><strong>{studentId || '-'}</strong></td>
+                      <td data-label="Full name">{student.full_name || '-'}</td>
+                      <td data-label="Email">{student.email || '-'}</td>
+                      <td data-label="Class">{student.class_name || student.class_id || '-'}</td>
                   <td data-label="Action">
                     <div className="bursar-table-actions">
                       <button
@@ -253,13 +331,122 @@ export function BursarStudents() {
                     </div>
                   </td>
                 </tr>
+                  );
+                })()
               ))}
             </tbody>
           </table>
           {loading && <p className="bursar-empty">Loading students...</p>}
           {!loading && rows.length === 0 && <p className="bursar-empty">No students found.</p>}
         </div>
+        {!loading && rows.length > 0 && (
+          <div className="bursar-pagination">
+            <span>
+              Showing {startIndex + 1}-{Math.min(startIndex + rowsPerPage, rows.length)} of {rows.length}
+            </span>
+            <div className="bursar-pagination-controls">
+              <button
+                type="button"
+                disabled={safeCurrentPage === 1}
+                onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              >
+                Previous
+              </button>
+              <strong>{safeCurrentPage} / {totalPages}</strong>
+              <button
+                type="button"
+                disabled={safeCurrentPage === totalPages}
+                onClick={() => setCurrentPage((page) => Math.min(totalPages, page + 1))}
+              >
+                Next
+              </button>
+            </div>
+          </div>
+        )}
       </section>
+
+      {showAddStudent && (
+        <div
+          className="bursar-modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowAddStudent(false);
+          }}
+        >
+          <section
+            className="bursar-class-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="add-student-title"
+          >
+            <div className="bursar-modal-header">
+              <h2 id="add-student-title">Add student</h2>
+              <button
+                type="button"
+                className="bursar-modal-close"
+                aria-label="Close add student form"
+                onClick={() => setShowAddStudent(false)}
+              >
+                ×
+              </button>
+            </div>
+            <form className="bursar-class-form" onSubmit={addStudent}>
+              <label>
+                SDMS code
+                <input
+                  required
+                  name="sdms_code"
+                  value={studentForm.sdms_code}
+                  onChange={updateStudentForm}
+                />
+              </label>
+              <label>
+                Full name
+                <input
+                  required
+                  name="full_name"
+                  value={studentForm.full_name}
+                  onChange={updateStudentForm}
+                />
+              </label>
+              <label>
+                Email
+                <input
+                  required
+                  type="email"
+                  name="email"
+                  value={studentForm.email}
+                  onChange={updateStudentForm}
+                />
+              </label>
+              <label>
+                Class
+                <select
+                  required
+                  name="class_id"
+                  value={studentForm.class_id}
+                  onChange={updateStudentForm}
+                >
+                  <option value="">Select class</option>
+                  {classes.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.class_name || item.name || item.id}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <div className="bursar-modal-actions bursar-payment-full">
+                <button type="button" className="bursar-modal-cancel" onClick={() => setShowAddStudent(false)}>
+                  Cancel
+                </button>
+                <button type="submit" className="bursar-primary" disabled={savingStudent}>
+                  {savingStudent ? 'Saving...' : 'Add student'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
 
       {recordPaymentStudent && (
         <div
@@ -405,13 +592,13 @@ export function BursarStudents() {
             ) : (
               <>
                 <div className="bursar-stat-grid">
-                  <article>
+                  <article className="fee-summary-required">
                     <span>Required fee</span>
                     <strong>
                       RWF {Number(fees?.school_fees || 0).toLocaleString('en-US')}
                     </strong>
                   </article>
-                  <article>
+                  <article className="fee-summary-paid">
                     <span>Paid amount</span>
                     <strong>
                       RWF {payments.reduce(
@@ -420,7 +607,7 @@ export function BursarStudents() {
                       ).toLocaleString('en-US')}
                     </strong>
                   </article>
-                  <article>
+                  <article className="fee-summary-unpaid">
                     <span>Unpaid amount</span>
                     <strong>
                       RWF {Math.max(
