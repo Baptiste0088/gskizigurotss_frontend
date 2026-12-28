@@ -85,6 +85,9 @@ export function Dashboard({ role: roleOverride }) {
   const [usersNotice, setUsersNotice] = useState('');
   const [statusSelections, setStatusSelections] = useState({});
   const [roleSelections, setRoleSelections] = useState({});
+  const [usersSearch, setUsersSearch] = useState('');
+  const [usersPage, setUsersPage] = useState(1);
+  const usersPerPage = 10;
   const [assignedParent, setAssignedParent] = useState(null);
   const [classes, setClasses] = useState([]);
   const [classesLoading, setClassesLoading] = useState(false);
@@ -170,7 +173,7 @@ export function Dashboard({ role: roleOverride }) {
       authUser?.user_id ||
       authUser?.userId ||
       authUser?.id ||
-      'GSKZGR014';
+      '';
     if (!parentId) {
       setParentStudents([]);
       setParentStudentsLoading(false);
@@ -255,18 +258,24 @@ export function Dashboard({ role: roleOverride }) {
       setViewedStudent(loadedStudent);
       setStudentPayments(Array.isArray(data.payments) ? data.payments : []);
 
-      let requiredFee = 0;
+      let requiredFee = Number(
+        loadedStudent.school_fees ||
+        student.school_fees ||
+        0,
+      );
       const classId = loadedStudent.class_id || student.class_id;
       if (classId) {
         const directFeeResponse = await fetch(
-          `http://localhost:5000/api/classes/${encodeURIComponent(classId)}`,
+          `http://localhost:5000/api/fees/${encodeURIComponent(classId)}`,
         );
         const feeData = await directFeeResponse.json().catch(() => ({}));
         if (directFeeResponse.ok) {
           requiredFee = Number(
+            feeData.fee?.school_fees ??
             feeData.class?.school_fees ??
             feeData.data?.school_fees ??
             feeData.school_fees ??
+            feeData.required_fee ??
             0,
           );
         }
@@ -608,11 +617,29 @@ export function Dashboard({ role: roleOverride }) {
     normalizedRole === 'parent' && location.pathname === '/dashboard/parent/students';
   const isParentPaymentsPage =
     normalizedRole === 'parent' && location.pathname === '/dashboard/parent/payments';
-  const displayedUsers = isParentStudentPage
+  const roleFilteredUsers = isParentStudentPage
     ? users.filter((userRecord) =>
         String(userRecord.role || '').trim().toLowerCase().includes('parent'),
       )
     : users;
+  const displayedUsers = roleFilteredUsers.filter((userRecord) => {
+    const query = usersSearch.trim().toLowerCase();
+    if (!query) return true;
+    return [
+      userRecord.id,
+      userRecord.full_name,
+      userRecord.phone_number,
+      userRecord.email,
+      userRecord.role,
+      userRecord.status,
+    ].some((value) =>
+      String(value || '').trim().toLowerCase().includes(query),
+    );
+  });
+  const usersTotalPages = Math.max(1, Math.ceil(displayedUsers.length / usersPerPage));
+  const safeUsersPage = Math.min(usersPage, usersTotalPages);
+  const usersStartIndex = (safeUsersPage - 1) * usersPerPage;
+  const visibleUsers = displayedUsers.slice(usersStartIndex, usersStartIndex + usersPerPage);
 
   return (
     <main className="dashboard-page">
@@ -754,12 +781,7 @@ export function Dashboard({ role: roleOverride }) {
                     <article className="fee-summary-required">
                       <span>Required fee</span>
                       <strong>
-                        RWF {(() => {
-                          const termIndex = ['Term 1', 'Term 2', 'Term 3'].indexOf(selectedPaymentTerm);
-                          const baseFee = Math.floor(studentRequiredFee / 3);
-                          const remainder = studentRequiredFee - (baseFee * 3);
-                          return (baseFee + (termIndex === 2 ? remainder : 0)).toLocaleString('en-US');
-                        })()}
+                        RWF {studentRequiredFee.toLocaleString('en-US')}
                       </strong>
                     </article>
                     <article className="fee-summary-paid">
@@ -778,10 +800,6 @@ export function Dashboard({ role: roleOverride }) {
                       <span>Unpaid amount</span>
                       <strong>
                         RWF {(() => {
-                          const termIndex = ['Term 1', 'Term 2', 'Term 3'].indexOf(selectedPaymentTerm);
-                          const baseFee = Math.floor(studentRequiredFee / 3);
-                          const remainder = studentRequiredFee - (baseFee * 3);
-                          const requiredFee = baseFee + (termIndex === 2 ? remainder : 0);
                           const paidFee = studentPayments.reduce(
                             (total, payment) =>
                               String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()
@@ -789,7 +807,7 @@ export function Dashboard({ role: roleOverride }) {
                                 : total,
                             0,
                           );
-                          return Math.max(requiredFee - paidFee, 0).toLocaleString('en-US');
+                          return Math.max(studentRequiredFee - paidFee, 0).toLocaleString('en-US');
                         })()}
                       </strong>
                     </article>
@@ -898,6 +916,17 @@ export function Dashboard({ role: roleOverride }) {
                   {isParentStudentPage ? 'All parents' : 'All registered users'}
                 </h2>
               </div>
+              <input
+                type="search"
+                className="users-search"
+                value={usersSearch}
+                onChange={(event) => {
+                  setUsersSearch(event.target.value);
+                  setUsersPage(1);
+                }}
+                placeholder="Search users"
+                aria-label="Search users"
+              />
               <strong className="users-count">
                 {usersLoading
                   ? 'Loading...'
@@ -931,7 +960,7 @@ export function Dashboard({ role: roleOverride }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {displayedUsers.map((userRecord) => (
+                    {visibleUsers.map((userRecord) => (
                       <tr key={userRecord.id}>
                         <td data-label="ID">{userRecord.id}</td>
                         <td data-label="Full name">{userRecord.full_name || '-'}</td>
@@ -1059,6 +1088,30 @@ export function Dashboard({ role: roleOverride }) {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+            {!usersLoading && displayedUsers.length > 0 && (
+              <div className="users-pagination">
+                <span>
+                  Showing {usersStartIndex + 1}-{Math.min(usersStartIndex + usersPerPage, displayedUsers.length)} of {displayedUsers.length}
+                </span>
+                <div className="users-pagination-controls">
+                  <button
+                    type="button"
+                    disabled={safeUsersPage === 1}
+                    onClick={() => setUsersPage((page) => Math.max(1, page - 1))}
+                  >
+                    Previous
+                  </button>
+                  <strong>{safeUsersPage} / {usersTotalPages}</strong>
+                  <button
+                    type="button"
+                    disabled={safeUsersPage === usersTotalPages}
+                    onClick={() => setUsersPage((page) => Math.min(usersTotalPages, page + 1))}
+                  >
+                    Next
+                  </button>
+                </div>
               </div>
             )}
           </section>
