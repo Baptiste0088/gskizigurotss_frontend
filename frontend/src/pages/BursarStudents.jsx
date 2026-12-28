@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import Swal from 'sweetalert2';
 import './BursarDashboard.css';
 
 const STUDENTS_API_URL = 'http://localhost:5000/api/students';
@@ -32,8 +33,11 @@ export function BursarStudents() {
   });
   const [savingPayment, setSavingPayment] = useState(false);
   const [editingPayment, setEditingPayment] = useState(null);
+  const [deletingPaymentId, setDeletingPaymentId] = useState(null);
   const [showAddStudent, setShowAddStudent] = useState(false);
   const [savingStudent, setSavingStudent] = useState(false);
+  const [editingStudent, setEditingStudent] = useState(null);
+  const [deletingStudentId, setDeletingStudentId] = useState(null);
   const [studentForm, setStudentForm] = useState({
     sdms_code: '',
     full_name: '',
@@ -103,7 +107,7 @@ export function BursarStudents() {
     try {
       const studentClassId = student.class_id || classId;
       const [feesResponse, paymentsResponse] = await Promise.all([
-        fetch(`http://localhost:5000/api/classes/${encodeURIComponent(studentClassId)}`),
+        fetch(`http://localhost:5000/api/fees/${encodeURIComponent(studentClassId)}`),
         fetch(
           `http://localhost:5000/api/students/${encodeURIComponent(student.sdms_code || student.id)}/payments`,
         ),
@@ -112,20 +116,43 @@ export function BursarStudents() {
         feesResponse.json().catch(() => ({})),
         paymentsResponse.json().catch(() => ({})),
       ]);
-      const responseClass = feesResponse.ok
-        ? (feesData.class || feesData.data || feesData)
-        : null;
+      let responseClass = null;
+      if (feesResponse.ok) {
+        responseClass = {
+          school_fees: Number(
+            feesData.fee?.school_fees ??
+            feesData.school_fees ??
+            feesData.required_fee ??
+            0,
+          ),
+        };
+      }
       const matchingClass = classes.find((item) =>
         String(item.id) === String(studentClassId),
       );
-      setFees(responseClass?.school_fees !== undefined
-        ? responseClass
-        : matchingClass || null);
+      let resolvedFee = responseClass?.school_fees;
+      if (!resolvedFee && matchingClass?.school_fees !== undefined) {
+        resolvedFee = Number(matchingClass.school_fees);
+      }
+      if (!resolvedFee) {
+        const classesResponse = await fetch('http://localhost:5000/api/classes');
+        const classesData = await classesResponse.json().catch(() => ({}));
+        if (classesResponse.ok) {
+          const fallbackClass = (Array.isArray(classesData.classes) ? classesData.classes : [])
+            .find((classRecord) =>
+              String(classRecord.id) === String(studentClassId) ||
+              String(classRecord.class_name).trim().toLowerCase() ===
+                String(student.class_name || '').trim().toLowerCase(),
+            );
+          resolvedFee = Number(fallbackClass?.school_fees || 0);
+        }
+      }
+      setFees(resolvedFee ? { school_fees: resolvedFee } : null);
       const loadedPayments = paymentsResponse.ok && Array.isArray(paymentsData.payments)
         ? paymentsData.payments
         : [];
       setPayments(loadedPayments);
-      if (!feesResponse.ok) setError(feesData.message || 'Failed to retrieve fees');
+      if (!resolvedFee && !feesResponse.ok) setError(feesData.message || 'Failed to retrieve fees');
       if (!paymentsResponse.ok) setError(paymentsData.message || 'Failed to retrieve payments');
     } catch (loadError) {
       setError(loadError.message === 'Failed to fetch'
@@ -179,13 +206,41 @@ export function BursarStudents() {
     setStudentForm((current) => ({ ...current, [name]: value }));
   };
 
+  const openAddStudentModal = () => {
+    setEditingStudent(null);
+    setStudentForm({
+      sdms_code: '',
+      full_name: '',
+      email: '',
+      class_id: classId,
+    });
+    setShowAddStudent(true);
+  };
+
+  const openUpdateStudentModal = (student) => {
+    setEditingStudent(student);
+    setStudentForm({
+      sdms_code: student.sdms_code || student.id || '',
+      full_name: student.full_name || student.full_names || '',
+      email: student.email || '',
+      class_id: student.class_id || classId || '',
+    });
+    setShowAddStudent(true);
+  };
+
   const addStudent = async (event) => {
     event.preventDefault();
     setSavingStudent(true);
     setError('');
     try {
-      const response = await fetch(STUDENTS_API_URL, {
-        method: 'POST',
+      const originalStudentId = editingStudent?.sdms_code || editingStudent?.id;
+      const studentId = originalStudentId || studentForm.sdms_code.trim();
+      const response = await fetch(
+        editingStudent
+          ? `http://localhost:5000/api/students/${encodeURIComponent(studentId)}`
+          : STUDENTS_API_URL,
+        {
+        method: editingStudent ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           sdms_code: studentForm.sdms_code.trim(),
@@ -193,12 +248,24 @@ export function BursarStudents() {
           email: studentForm.email.trim(),
           class_id: studentForm.class_id,
         }),
-      });
+        },
+      );
       const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.message || 'Failed to create student');
+      if (!response.ok) {
+        throw new Error(data.message || (editingStudent ? 'Failed to update student' : 'Failed to create student'));
+      }
 
-      const createdStudent = data.student || data;
-      setStudents((current) => [createdStudent, ...current]);
+      if (editingStudent) {
+        const updatedStudent = data.student || data;
+        setStudents((current) => current.map((student) =>
+          (student.sdms_code || student.id) === studentId
+            ? { ...student, ...updatedStudent }
+            : student,
+        ));
+      } else {
+        const createdStudent = data.student || data;
+        setStudents((current) => [createdStudent, ...current]);
+      }
       setCurrentPage(1);
       setStudentForm({
         sdms_code: '',
@@ -206,9 +273,22 @@ export function BursarStudents() {
         email: '',
         class_id: classId,
       });
+      setEditingStudent(null);
       setShowAddStudent(false);
+      await Swal.fire({
+        icon: 'success',
+        title: editingStudent ? 'Student updated successfully' : 'Student created successfully',
+        timer: 3000,
+        timerProgressBar: true,
+        showConfirmButton: false,
+      });
     } catch (saveError) {
       setError(saveError.message);
+      await Swal.fire({
+        icon: 'error',
+        title: editingStudent ? 'Student update failed' : 'Student creation failed',
+        text: saveError.message,
+      });
     } finally {
       setSavingStudent(false);
     }
@@ -248,10 +328,112 @@ export function BursarStudents() {
       setRecordPaymentStudent(null);
       setEditingPayment(null);
       await openStudentDetails(recordPaymentStudent);
+      await Swal.fire({
+        icon: 'success',
+        title: editingPayment ? 'Payment updated successfully' : 'Payment recorded successfully',
+        timer: 3000,
+        timerProgressBar: true,
+        showConfirmButton: false,
+      });
     } catch (saveError) {
       setError(saveError.message);
+      await Swal.fire({
+        icon: 'error',
+        title: editingPayment ? 'Payment update failed' : 'Payment recording failed',
+        text: saveError.message,
+      });
     } finally {
       setSavingPayment(false);
+    }
+  };
+
+  const deletePayment = async (payment) => {
+    if (!selectedStudent || !payment?.id) return;
+    const confirmation = await Swal.fire({
+      icon: 'warning',
+      title: 'Delete payment?',
+      text: `Payment record ${payment.id} will be permanently deleted.`,
+      showCancelButton: true,
+      confirmButtonText: 'Delete',
+      confirmButtonColor: '#9d2d25',
+      cancelButtonText: 'Cancel',
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setDeletingPaymentId(payment.id);
+    setError('');
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/payments/${encodeURIComponent(payment.id)}`,
+        { method: 'DELETE' },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Failed to delete payment');
+      await openStudentDetails(selectedStudent);
+      await Swal.fire({
+        icon: 'success',
+        title: 'Payment deleted successfully',
+        timer: 3000,
+        timerProgressBar: true,
+        showConfirmButton: false,
+      });
+    } catch (deleteError) {
+      setError(deleteError.message);
+      await Swal.fire({
+        icon: 'error',
+        title: 'Payment deletion failed',
+        text: deleteError.message,
+      });
+    } finally {
+      setDeletingPaymentId(null);
+    }
+  };
+
+  const deleteStudent = async (student) => {
+    const studentId = student.sdms_code || student.id;
+    if (!studentId) return;
+    const confirmation = await Swal.fire({
+      icon: 'warning',
+      title: 'Delete student?',
+      text: `${student.full_name || studentId} will be permanently deleted.`,
+      showCancelButton: true,
+      confirmButtonText: 'Delete',
+      confirmButtonColor: '#9d2d25',
+      cancelButtonText: 'Cancel',
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setDeletingStudentId(studentId);
+    setError('');
+    try {
+      const response = await fetch(
+        `http://localhost:5000/api/students/${encodeURIComponent(studentId)}`,
+        { method: 'DELETE' },
+      );
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.message || 'Failed to delete student');
+      setStudents((current) => current.filter((item) =>
+        (item.sdms_code || item.id) !== studentId,
+      ));
+      setSelectedStudent((current) =>
+        current && (current.sdms_code || current.id) === studentId ? null : current,
+      );
+      await Swal.fire({
+        icon: 'success',
+        title: 'Student deleted successfully',
+        timer: 3000,
+        timerProgressBar: true,
+        showConfirmButton: false,
+      });
+    } catch (deleteError) {
+      setError(deleteError.message);
+      await Swal.fire({
+        icon: 'error',
+        title: 'Student deletion failed',
+        text: deleteError.message,
+      });
+    } finally {
+      setDeletingStudentId(null);
     }
   };
 
@@ -281,7 +463,7 @@ export function BursarStudents() {
               placeholder="Search student"
               aria-label="Search students"
             />
-            <button type="button" className="bursar-primary" onClick={() => setShowAddStudent(true)}>
+            <button type="button" className="bursar-primary" onClick={openAddStudentModal}>
               Add student
             </button>
           </div>
@@ -330,6 +512,21 @@ export function BursarStudents() {
                       >
                         Record payment
                       </button>
+                      <button
+                        type="button"
+                        className="table-action bursar-update-action"
+                        onClick={() => openUpdateStudentModal(student)}
+                      >
+                        Update
+                      </button>
+                      <button
+                        type="button"
+                        className="table-action bursar-delete-action"
+                        disabled={deletingStudentId === studentId}
+                        onClick={() => deleteStudent(student)}
+                      >
+                        {deletingStudentId === studentId ? 'Deleting...' : 'Delete'}
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -372,7 +569,10 @@ export function BursarStudents() {
           className="bursar-modal-backdrop"
           role="presentation"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowAddStudent(false);
+            if (event.target === event.currentTarget) {
+              setShowAddStudent(false);
+              setEditingStudent(null);
+            }
           }}
         >
           <section
@@ -382,12 +582,15 @@ export function BursarStudents() {
             aria-labelledby="add-student-title"
           >
             <div className="bursar-modal-header">
-              <h2 id="add-student-title">Add student</h2>
+              <h2 id="add-student-title">{editingStudent ? 'Update student' : 'Add student'}</h2>
               <button
                 type="button"
                 className="bursar-modal-close"
                 aria-label="Close add student form"
-                onClick={() => setShowAddStudent(false)}
+                onClick={() => {
+                  setShowAddStudent(false);
+                  setEditingStudent(null);
+                }}
               >
                 ×
               </button>
@@ -438,11 +641,14 @@ export function BursarStudents() {
                 </select>
               </label>
               <div className="bursar-modal-actions bursar-payment-full">
-                <button type="button" className="bursar-modal-cancel" onClick={() => setShowAddStudent(false)}>
+                <button type="button" className="bursar-modal-cancel" onClick={() => {
+                  setShowAddStudent(false);
+                  setEditingStudent(null);
+                }}>
                   Cancel
                 </button>
                 <button type="submit" className="bursar-primary" disabled={savingStudent}>
-                  {savingStudent ? 'Saving...' : 'Add student'}
+                  {savingStudent ? 'Saving...' : editingStudent ? 'Update student' : 'Add student'}
                 </button>
               </div>
             </form>
@@ -687,13 +893,23 @@ export function BursarStudents() {
                           <td>{payment.plate_with_fork_status || payment.payment_details?.plate_with_fork_status || '-'}</td>
                           <td>{payment.created_at ? new Date(payment.created_at).toLocaleString() : '-'}</td>
                           <td>
-                            <button
-                              type="button"
-                              className="table-action bursar-payment-action"
-                              onClick={() => openUpdatePaymentModal(selectedStudent, payment)}
-                            >
-                              Update payment
-                            </button>
+                            <div className="bursar-table-actions">
+                              <button
+                                type="button"
+                                className="table-action bursar-update-action"
+                                onClick={() => openUpdatePaymentModal(selectedStudent, payment)}
+                              >
+                                Update
+                              </button>
+                              <button
+                                type="button"
+                                className="table-action bursar-delete-action"
+                                disabled={deletingPaymentId === payment.id}
+                                onClick={() => deletePayment(payment)}
+                              >
+                                {deletingPaymentId === payment.id ? 'Deleting...' : 'Delete'}
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       ))}
