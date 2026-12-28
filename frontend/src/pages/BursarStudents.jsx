@@ -127,6 +127,11 @@ export function BursarStudents() {
           ),
         };
       }
+      if (!responseClass?.school_fees && student.school_fees !== undefined) {
+        responseClass = {
+          school_fees: Number(student.school_fees),
+        };
+      }
       const matchingClass = classes.find((item) =>
         String(item.id) === String(studentClassId),
       );
@@ -815,13 +820,7 @@ export function BursarStudents() {
                   <article className="fee-summary-required">
                     <span>Required fee</span>
                     <strong>
-                      RWF {(() => {
-                        const annualFee = Number(fees?.school_fees || 0);
-                        const termIndex = ['Term 1', 'Term 2', 'Term 3'].indexOf(selectedPaymentTerm);
-                        const baseFee = Math.floor(annualFee / 3);
-                        const remainder = annualFee - (baseFee * 3);
-                        return (baseFee + (termIndex === 2 ? remainder : 0)).toLocaleString('en-US');
-                      })()}
+                      RWF {Number(fees?.school_fees || 0).toLocaleString('en-US')}
                     </strong>
                   </article>
                   <article className="fee-summary-paid">
