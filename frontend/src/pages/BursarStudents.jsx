@@ -16,6 +16,7 @@ export function BursarStudents() {
   const [selectedStudent, setSelectedStudent] = useState(null);
   const [fees, setFees] = useState(null);
   const [payments, setPayments] = useState([]);
+  const [selectedPaymentTerm, setSelectedPaymentTerm] = useState('Term 1');
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [recordPaymentStudent, setRecordPaymentStudent] = useState(null);
   const [paymentForm, setPaymentForm] = useState({
@@ -94,6 +95,7 @@ export function BursarStudents() {
 
   const openStudentDetails = async (student) => {
     setSelectedStudent(student);
+    setSelectedPaymentTerm('Term 1');
     setFees(null);
     setPayments([]);
     setDetailsLoading(true);
@@ -134,12 +136,12 @@ export function BursarStudents() {
     }
   };
 
-  const openRecordPaymentModal = (student) => {
+  const openRecordPaymentModal = (student, term = 'Term 1') => {
     setEditingPayment(null);
     setRecordPaymentStudent(student);
     setPaymentForm({
       paid_amount: '',
-      term: 'Term 1',
+      term,
       year: '2026-2027',
       ream_paper_status: '',
       school_badge_status: '',
@@ -591,18 +593,39 @@ export function BursarStudents() {
               <p className="bursar-empty">Loading fees and payments...</p>
             ) : (
               <>
+                <div className="payment-term-tabs" aria-label="Select payment term">
+                  {['Term 1', 'Term 2', 'Term 3'].map((term) => (
+                    <button
+                      key={term}
+                      type="button"
+                      className={selectedPaymentTerm === term ? 'active' : ''}
+                      onClick={() => setSelectedPaymentTerm(term)}
+                    >
+                      {term}
+                    </button>
+                  ))}
+                </div>
                 <div className="bursar-stat-grid">
                   <article className="fee-summary-required">
                     <span>Required fee</span>
                     <strong>
-                      RWF {Number(fees?.school_fees || 0).toLocaleString('en-US')}
+                      RWF {(() => {
+                        const annualFee = Number(fees?.school_fees || 0);
+                        const termIndex = ['Term 1', 'Term 2', 'Term 3'].indexOf(selectedPaymentTerm);
+                        const baseFee = Math.floor(annualFee / 3);
+                        const remainder = annualFee - (baseFee * 3);
+                        return (baseFee + (termIndex === 2 ? remainder : 0)).toLocaleString('en-US');
+                      })()}
                     </strong>
                   </article>
                   <article className="fee-summary-paid">
                     <span>Paid amount</span>
                     <strong>
                       RWF {payments.reduce(
-                        (total, payment) => total + Number(payment.paid_amount || 0),
+                        (total, payment) =>
+                          String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()
+                            ? total + Number(payment.paid_amount || 0)
+                            : total,
                         0,
                       ).toLocaleString('en-US')}
                     </strong>
@@ -610,14 +633,21 @@ export function BursarStudents() {
                   <article className="fee-summary-unpaid">
                     <span>Unpaid amount</span>
                     <strong>
-                      RWF {Math.max(
-                        Number(fees?.school_fees || 0) -
-                        payments.reduce(
-                          (total, payment) => total + Number(payment.paid_amount || 0),
+                      RWF {(() => {
+                        const annualFee = Number(fees?.school_fees || 0);
+                        const termIndex = ['Term 1', 'Term 2', 'Term 3'].indexOf(selectedPaymentTerm);
+                        const baseFee = Math.floor(annualFee / 3);
+                        const remainder = annualFee - (baseFee * 3);
+                        const requiredFee = baseFee + (termIndex === 2 ? remainder : 0);
+                        const paidFee = payments.reduce(
+                          (total, payment) =>
+                            String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()
+                              ? total + Number(payment.paid_amount || 0)
+                              : total,
                           0,
-                        ),
-                        0,
-                      ).toLocaleString('en-US')}
+                        );
+                        return Math.max(requiredFee - paidFee, 0).toLocaleString('en-US');
+                      })()}
                     </strong>
                   </article>
                 </div>
@@ -641,7 +671,9 @@ export function BursarStudents() {
                       </tr>
                     </thead>
                     <tbody>
-                      {payments.map((payment) => (
+                      {payments
+                        .filter((payment) => String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase())
+                        .map((payment) => (
                         <tr key={payment.id}>
                           <td>{payment.id}</td>
                           <td>RWF {Number(payment.paid_amount || 0).toLocaleString('en-US')}</td>
@@ -667,8 +699,8 @@ export function BursarStudents() {
                       ))}
                     </tbody>
                   </table>
-                  {payments.length === 0 && (
-                    <p className="bursar-empty">No payments found for this student.</p>
+                  {payments.filter((payment) => String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()).length === 0 && (
+                    <p className="bursar-empty">No {selectedPaymentTerm} payments found for this student.</p>
                   )}
                 </div>
               </>

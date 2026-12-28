@@ -252,6 +252,28 @@
   color: #10283a;
 }
 
+.role-update-button,
+.status-update-button {
+  background: #38bdf8;
+  color: #10283a;
+}
+
+.role-update-button:hover,
+.status-update-button:hover {
+  background: #1c6b47;
+  color: #fff;
+}
+
+.delete-user-button {
+  background: #dc3545;
+  color: #fff;
+}
+
+.delete-user-button:hover {
+  background: #b02a37;
+  color: #fff;
+}
+
 .approve-user:disabled {
   cursor: wait;
   opacity: .65;

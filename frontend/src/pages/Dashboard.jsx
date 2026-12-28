@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
+import Swal from 'sweetalert2';
 import './Dashboard.css';
 
 const ROLE_CONFIG = {
@@ -69,6 +70,7 @@ const ROLE_CONFIG = {
 };
 
 const USERS_API_URL = 'http://localhost:5000/api/users';
+const USER_ROLE_OPTIONS = ['Bursar', 'DOS', 'DOD', 'Student', 'Parent', 'Teacher', 'Admin'];
 
 export function Dashboard({ role: roleOverride }) {
   const { role } = useParams();
@@ -78,8 +80,11 @@ export function Dashboard({ role: roleOverride }) {
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersError, setUsersError] = useState('');
   const [updatingUserId, setUpdatingUserId] = useState('');
+  const [updatingRoleUserId, setUpdatingRoleUserId] = useState('');
+  const [deletingUserId, setDeletingUserId] = useState('');
   const [usersNotice, setUsersNotice] = useState('');
   const [statusSelections, setStatusSelections] = useState({});
+  const [roleSelections, setRoleSelections] = useState({});
   const [assignedParent, setAssignedParent] = useState(null);
   const [classes, setClasses] = useState([]);
   const [classesLoading, setClassesLoading] = useState(false);
@@ -95,6 +100,7 @@ export function Dashboard({ role: roleOverride }) {
   const [studentPayments, setStudentPayments] = useState([]);
   const [studentPaymentsLoading, setStudentPaymentsLoading] = useState(false);
   const [studentRequiredFee, setStudentRequiredFee] = useState(0);
+  const [selectedPaymentTerm, setSelectedPaymentTerm] = useState('Term 1');
   const normalizedRole = String(roleOverride || role || '').toLowerCase();
   const config = ROLE_CONFIG[normalizedRole];
 
@@ -234,27 +240,51 @@ export function Dashboard({ role: roleOverride }) {
     setViewedStudent(student);
     setStudentPayments([]);
     setStudentRequiredFee(0);
+    setSelectedPaymentTerm('Term 1');
     setStudentPaymentsLoading(true);
     try {
       const studentId = student.sdms_code || student.student_id || student.id;
-      const [paymentsResponse, feeResponse] = await Promise.all([
-        fetch(`http://localhost:5000/api/students/${encodeURIComponent(studentId)}/payments`),
-        student.class_id
-          ? fetch(`http://localhost:5000/api/classes/${encodeURIComponent(student.class_id)}`)
-          : Promise.resolve(null),
-      ]);
+      const paymentsResponse = await fetch(
+        `http://localhost:5000/api/students/${encodeURIComponent(studentId)}/payments`,
+      );
       const data = await paymentsResponse.json().catch(() => ({}));
       if (!paymentsResponse.ok) {
         throw new Error(data.message || 'Failed to retrieve student payments');
       }
-      setViewedStudent(data.student || student);
+      const loadedStudent = data.student || student;
+      setViewedStudent(loadedStudent);
       setStudentPayments(Array.isArray(data.payments) ? data.payments : []);
 
-      if (feeResponse) {
-        const feeData = await feeResponse.json().catch(() => ({}));
-        const feeClass = feeData.class || feeData;
-        setStudentRequiredFee(Number(feeClass?.school_fees || 0));
+      let requiredFee = 0;
+      const classId = loadedStudent.class_id || student.class_id;
+      if (classId) {
+        const directFeeResponse = await fetch(
+          `http://localhost:5000/api/classes/${encodeURIComponent(classId)}`,
+        );
+        const feeData = await directFeeResponse.json().catch(() => ({}));
+        if (directFeeResponse.ok) {
+          requiredFee = Number(
+            feeData.class?.school_fees ??
+            feeData.data?.school_fees ??
+            feeData.school_fees ??
+            0,
+          );
+        }
       }
+      if (!requiredFee) {
+        const classesResponse = await fetch('http://localhost:5000/api/classes');
+        const classesData = await classesResponse.json().catch(() => ({}));
+        if (classesResponse.ok) {
+          const matchingClass = (Array.isArray(classesData.classes) ? classesData.classes : [])
+            .find((classRecord) =>
+              String(classRecord.id) === String(classId) ||
+              String(classRecord.class_name).trim().toLowerCase() ===
+                String(loadedStudent.class_name || student.class_name || '').trim().toLowerCase(),
+            );
+          requiredFee = Number(matchingClass?.school_fees || 0);
+        }
+      }
+      setStudentRequiredFee(requiredFee);
     } catch (error) {
       setStudentPayments([]);
       setUsersError(error.message === 'Failed to fetch'
@@ -353,11 +383,21 @@ export function Dashboard({ role: roleOverride }) {
       const token =
         localStorage.getItem('authToken') ||
         sessionStorage.getItem('authToken');
+      const authenticatedUser =
+        location.state?.user ||
+        JSON.parse(
+          localStorage.getItem('authenticatedUser') ||
+          sessionStorage.getItem('authenticatedUser') ||
+          'null',
+        );
+      const authenticatedRole =
+        location.state?.role || authenticatedUser?.role || '';
       const response = await fetch(`http://localhost:5000/api/users/${encodeURIComponent(userId)}/status`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(authenticatedRole ? { 'x-user-role': authenticatedRole } : {}),
         },
         body: JSON.stringify({ status }),
       });
@@ -383,6 +423,144 @@ export function Dashboard({ role: roleOverride }) {
       );
     } finally {
       setUpdatingUserId('');
+    }
+  };
+
+  const updateUserRole = async (userId, role) => {
+    setUpdatingRoleUserId(userId);
+    setUsersError('');
+    setUsersNotice('');
+
+    try {
+      const token =
+        localStorage.getItem('authToken') ||
+        sessionStorage.getItem('authToken');
+      const authenticatedUser =
+        location.state?.user ||
+        JSON.parse(
+          localStorage.getItem('authenticatedUser') ||
+          sessionStorage.getItem('authenticatedUser') ||
+          'null',
+        );
+      const authenticatedRole =
+        location.state?.role || authenticatedUser?.role || '';
+      const response = await fetch(`http://localhost:5000/api/users/${encodeURIComponent(userId)}/role`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(authenticatedRole ? { 'x-user-role': authenticatedRole } : {}),
+        },
+        body: JSON.stringify({ role }),
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.message || data.error || 'Unable to update this user role.');
+      }
+
+      setUsers((currentUsers) =>
+        currentUsers.map((userRecord) =>
+          userRecord.id === userId
+            ? { ...userRecord, role: data.user?.role || role }
+            : userRecord,
+        ),
+      );
+      await Swal.fire({
+        icon: 'success',
+        title: 'Role updated successfully',
+        text: data.message || `User role changed to ${role}.`,
+        timer: 3000,
+        timerProgressBar: true,
+        showConfirmButton: false,
+      });
+    } catch (error) {
+      const message =
+        error.message === 'Failed to fetch'
+          ? 'Cannot reach the users API. Confirm the backend is running at http://localhost:5000.'
+          : error.message;
+      setUsersError(message);
+      await Swal.fire({
+        icon: 'error',
+        title: 'Unable to update role',
+        text: message,
+        confirmButtonColor: '#dc3545',
+      });
+    } finally {
+      setUpdatingRoleUserId('');
+    }
+  };
+
+  const deleteUser = async (userRecord) => {
+    const name = userRecord.full_name || userRecord.email || `user ${userRecord.id}`;
+    const confirmation = await Swal.fire({
+      title: 'Delete user?',
+      text: `Delete ${name}? This cannot be undone.`,
+      icon: 'warning',
+      showCancelButton: true,
+      confirmButtonText: 'Yes, delete',
+      cancelButtonText: 'Cancel',
+      confirmButtonColor: '#dc3545',
+      cancelButtonColor: '#6c757d',
+      reverseButtons: true,
+    });
+    if (!confirmation.isConfirmed) return;
+
+    setDeletingUserId(userRecord.id);
+    setUsersError('');
+    setUsersNotice('');
+
+    try {
+      const token =
+        localStorage.getItem('authToken') ||
+        sessionStorage.getItem('authToken');
+      const authenticatedUser =
+        location.state?.user ||
+        JSON.parse(
+          localStorage.getItem('authenticatedUser') ||
+          sessionStorage.getItem('authenticatedUser') ||
+          'null',
+        );
+      const authenticatedRole =
+        location.state?.role || authenticatedUser?.role || '';
+      const response = await fetch(`http://localhost:5000/api/users/${encodeURIComponent(userRecord.id)}`, {
+        method: 'DELETE',
+        headers: {
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          ...(authenticatedRole ? { 'x-user-role': authenticatedRole } : {}),
+        },
+      });
+      const data = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        throw new Error(data.message || data.error || 'Unable to delete this user.');
+      }
+
+      setUsers((currentUsers) =>
+        currentUsers.filter((currentUser) => currentUser.id !== userRecord.id),
+      );
+      await Swal.fire({
+        icon: 'success',
+        title: 'User deleted successfully',
+        text: data.message || '',
+        timer: 3000,
+        timerProgressBar: true,
+        showConfirmButton: false,
+      });
+    } catch (error) {
+      const message =
+        error.message === 'Failed to fetch'
+          ? 'Cannot reach the users API. Confirm the backend is running at http://localhost:5000.'
+          : error.message;
+      setUsersError(message);
+      await Swal.fire({
+        icon: 'error',
+        title: 'Unable to delete user',
+        text: message,
+        confirmButtonColor: '#dc3545',
+      });
+    } finally {
+      setDeletingUserId('');
     }
   };
 
@@ -545,7 +723,7 @@ export function Dashboard({ role: roleOverride }) {
             >
               <div className="bursar-modal-header">
                 <h2 id="student-payments-title">
-                  Payments - {viewedStudent.full_name || viewedStudent.sdms_code}
+                  Fees and payments - {viewedStudent.full_name || viewedStudent.sdms_code}
                 </h2>
                 <button
                   type="button"
@@ -560,36 +738,64 @@ export function Dashboard({ role: roleOverride }) {
                 <p className="bursar-empty">Loading payments...</p>
               ) : (
                 <>
+                  <div className="payment-term-tabs" aria-label="Select payment term">
+                    {['Term 1', 'Term 2', 'Term 3'].map((term) => (
+                      <button
+                        key={term}
+                        type="button"
+                        className={selectedPaymentTerm === term ? 'active' : ''}
+                        onClick={() => setSelectedPaymentTerm(term)}
+                      >
+                        {term}
+                      </button>
+                    ))}
+                  </div>
                   <div className="bursar-stat-grid">
-                    <article>
+                    <article className="fee-summary-required">
                       <span>Required fee</span>
-                      <strong>RWF {studentRequiredFee.toLocaleString('en-US')}</strong>
+                      <strong>
+                        RWF {(() => {
+                          const termIndex = ['Term 1', 'Term 2', 'Term 3'].indexOf(selectedPaymentTerm);
+                          const baseFee = Math.floor(studentRequiredFee / 3);
+                          const remainder = studentRequiredFee - (baseFee * 3);
+                          return (baseFee + (termIndex === 2 ? remainder : 0)).toLocaleString('en-US');
+                        })()}
+                      </strong>
                     </article>
-                    <article>
+                    <article className="fee-summary-paid">
                       <span>Paid amount</span>
                       <strong>
                         RWF {studentPayments.reduce(
-                          (total, payment) => total + Number(payment.paid_amount || 0),
+                          (total, payment) =>
+                            String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()
+                              ? total + Number(payment.paid_amount || 0)
+                              : total,
                           0,
                         ).toLocaleString('en-US')}
                       </strong>
                     </article>
-                    <article>
+                    <article className="fee-summary-unpaid">
                       <span>Unpaid amount</span>
                       <strong>
-                        RWF {Math.max(
-                          studentRequiredFee -
-                          studentPayments.reduce(
-                            (total, payment) => total + Number(payment.paid_amount || 0),
+                        RWF {(() => {
+                          const termIndex = ['Term 1', 'Term 2', 'Term 3'].indexOf(selectedPaymentTerm);
+                          const baseFee = Math.floor(studentRequiredFee / 3);
+                          const remainder = studentRequiredFee - (baseFee * 3);
+                          const requiredFee = baseFee + (termIndex === 2 ? remainder : 0);
+                          const paidFee = studentPayments.reduce(
+                            (total, payment) =>
+                              String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()
+                                ? total + Number(payment.paid_amount || 0)
+                                : total,
                             0,
-                          ),
-                          0,
-                        ).toLocaleString('en-US')}
+                          );
+                          return Math.max(requiredFee - paidFee, 0).toLocaleString('en-US');
+                        })()}
                       </strong>
                     </article>
                   </div>
-                  {studentPayments.length === 0 ? (
-                    <p className="bursar-empty">No payments found for this student.</p>
+                  {studentPayments.filter((payment) => String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()).length === 0 ? (
+                    <p className="bursar-empty">No {selectedPaymentTerm} payments found for this student.</p>
                   ) : (
                     <div className="bursar-table-wrap">
                       <table className="bursar-table">
@@ -609,7 +815,9 @@ export function Dashboard({ role: roleOverride }) {
                           </tr>
                         </thead>
                         <tbody>
-                          {studentPayments.map((payment) => (
+                          {studentPayments
+                            .filter((payment) => String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase())
+                            .map((payment) => (
                             <tr key={payment.id}>
                               <td>{payment.id}</td>
                               <td>RWF {Number(payment.paid_amount || 0).toLocaleString('en-US')}</td>
@@ -718,8 +926,8 @@ export function Dashboard({ role: roleOverride }) {
                       <th>Phone</th>
                       <th>Email</th>
                       <th>Role</th>
-                      <th>Status</th>
-                      <th>{isParentStudentPage ? 'Assigned student' : 'Action'}</th>
+                      <th>{isParentStudentPage ? 'Status' : 'Action'}</th>
+                      <th>{isParentStudentPage ? 'Assigned student' : 'Status'}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -732,17 +940,65 @@ export function Dashboard({ role: roleOverride }) {
                         <td data-label="Role">
                           <span className="user-role">{userRecord.role || '-'}</span>
                         </td>
-                        <td data-label="Status">
-                          <span className={`user-status ${String(userRecord.status || '').toLowerCase()}`}>
-                            {userRecord.status || '-'}
-                          </span>
-                        </td>
                         <td data-label="Action">
+                          {isParentStudentPage ? (
+                            <span className={`user-status ${String(userRecord.status || '').toLowerCase()}`}>
+                              {userRecord.status || '-'}
+                            </span>
+                          ) : (
+                            <div className="status-action">
+                              <select
+                                value={
+                                  roleSelections[userRecord.id] ||
+                                  USER_ROLE_OPTIONS.find(
+                                    (option) =>
+                                      option.toLowerCase() ===
+                                      String(userRecord.role || '').trim().toLowerCase(),
+                                  ) ||
+                                  'Student'
+                                }
+                                onChange={(event) =>
+                                  setRoleSelections((current) => ({
+                                    ...current,
+                                    [userRecord.id]: event.target.value,
+                                  }))
+                                }
+                                aria-label={`Role for ${userRecord.full_name || userRecord.id}`}
+                              >
+                                {USER_ROLE_OPTIONS.map((roleOption) => (
+                                  <option key={roleOption} value={roleOption}>
+                                    {roleOption}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="approve-user role-update-button"
+                                onClick={() =>
+                                  updateUserRole(
+                                    userRecord.id,
+                                    roleSelections[userRecord.id] ||
+                                      USER_ROLE_OPTIONS.find(
+                                        (option) =>
+                                          option.toLowerCase() ===
+                                          String(userRecord.role || '').trim().toLowerCase(),
+                                      ) ||
+                                      'Student',
+                                  )
+                                }
+                                disabled={updatingRoleUserId === userRecord.id}
+                              >
+                                {updatingRoleUserId === userRecord.id ? 'Saving...' : 'Update'}
+                              </button>
+                            </div>
+                          )}
+                        </td>
+                        <td data-label={isParentStudentPage ? 'Assigned student' : 'Status'}>
                           {isParentStudentPage ? (
                             <div className="status-action">
                               <button
                                 type="button"
-                                className="approve-user"
+                                className="approve-user status-update-button"
                                 onClick={() => openAssignedStudentModal(userRecord)}
                               >
                                 Assigned student
@@ -757,6 +1013,9 @@ export function Dashboard({ role: roleOverride }) {
                             </div>
                           ) : (
                             <div className="status-action">
+                              <span className={`user-status ${String(userRecord.status || '').toLowerCase()}`}>
+                                {userRecord.status || '-'}
+                              </span>
                               <select
                                 value={statusSelections[userRecord.id] || userRecord.status || 'Pending'}
                                 onChange={(event) =>
@@ -784,6 +1043,14 @@ export function Dashboard({ role: roleOverride }) {
                                 disabled={updatingUserId === userRecord.id}
                               >
                                 {updatingUserId === userRecord.id ? 'Saving...' : 'Update'}
+                              </button>
+                              <button
+                                type="button"
+                                className="approve-user delete-user-button"
+                                onClick={() => deleteUser(userRecord)}
+                                disabled={deletingUserId === userRecord.id}
+                              >
+                                {deletingUserId === userRecord.id ? 'Deleting...' : 'Delete'}
                               </button>
                             </div>
                           )}
