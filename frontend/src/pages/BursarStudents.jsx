@@ -442,6 +442,19 @@ export function BursarStudents() {
     }
   };
 
+  const annualRequiredFee = Number(fees?.school_fees || 0);
+  const selectedTermPaidFee = payments.reduce(
+    (total, payment) =>
+      String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()
+        ? total + Number(payment.paid_amount || 0)
+        : total,
+    0,
+  );
+  const selectedTermUnpaidFee = Math.max(
+    annualRequiredFee - selectedTermPaidFee,
+    0,
+  );
+
   return (
     <section className="bursar-content">
       <header className="bursar-page-header">
@@ -820,39 +833,19 @@ export function BursarStudents() {
                   <article className="fee-summary-required">
                     <span>Required fee</span>
                     <strong>
-                      RWF {Number(fees?.school_fees || 0).toLocaleString('en-US')}
+                      RWF {annualRequiredFee.toLocaleString('en-US')}
                     </strong>
                   </article>
                   <article className="fee-summary-paid">
                     <span>Paid amount</span>
                     <strong>
-                      RWF {payments.reduce(
-                        (total, payment) =>
-                          String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()
-                            ? total + Number(payment.paid_amount || 0)
-                            : total,
-                        0,
-                      ).toLocaleString('en-US')}
+                      RWF {selectedTermPaidFee.toLocaleString('en-US')}
                     </strong>
                   </article>
                   <article className="fee-summary-unpaid">
                     <span>Unpaid amount</span>
                     <strong>
-                      RWF {(() => {
-                        const annualFee = Number(fees?.school_fees || 0);
-                        const termIndex = ['Term 1', 'Term 2', 'Term 3'].indexOf(selectedPaymentTerm);
-                        const baseFee = Math.floor(annualFee / 3);
-                        const remainder = annualFee - (baseFee * 3);
-                        const requiredFee = baseFee + (termIndex === 2 ? remainder : 0);
-                        const paidFee = payments.reduce(
-                          (total, payment) =>
-                            String(payment.term || '').trim().toLowerCase() === selectedPaymentTerm.toLowerCase()
-                              ? total + Number(payment.paid_amount || 0)
-                              : total,
-                          0,
-                        );
-                        return Math.max(requiredFee - paidFee, 0).toLocaleString('en-US');
-                      })()}
+                      RWF {selectedTermUnpaidFee.toLocaleString('en-US')}
                     </strong>
                   </article>
                 </div>
