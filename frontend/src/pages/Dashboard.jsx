@@ -72,6 +72,56 @@ const ROLE_CONFIG = {
 const USERS_API_URL = 'http://localhost:5000/api/users';
 const USER_ROLE_OPTIONS = ['Bursar', 'DOS', 'DOD', 'Student', 'Parent', 'Teacher', 'Admin'];
 
+async function fetchStudentPaymentDetails(student) {
+  const studentId = student.sdms_code || student.student_id || student.id;
+  const paymentsResponse = await fetch(
+    `http://localhost:5000/api/students/${encodeURIComponent(studentId)}/payments`,
+  );
+  const data = await paymentsResponse.json().catch(() => ({}));
+  if (!paymentsResponse.ok) {
+    throw new Error(data.message || 'Failed to retrieve student payments');
+  }
+
+  const loadedStudent = data.student || student;
+  let requiredFee = Number(loadedStudent.school_fees || student.school_fees || 0);
+  const classId = loadedStudent.class_id || student.class_id;
+  if (classId) {
+    const directFeeResponse = await fetch(
+      `http://localhost:5000/api/fees/${encodeURIComponent(classId)}`,
+    );
+    const feeData = await directFeeResponse.json().catch(() => ({}));
+    if (directFeeResponse.ok) {
+      requiredFee = Number(
+        feeData.fee?.school_fees ??
+        feeData.class?.school_fees ??
+        feeData.data?.school_fees ??
+        feeData.school_fees ??
+        feeData.required_fee ??
+        0,
+      );
+    }
+  }
+  if (!requiredFee) {
+    const classesResponse = await fetch('http://localhost:5000/api/classes');
+    const classesData = await classesResponse.json().catch(() => ({}));
+    if (classesResponse.ok) {
+      const matchingClass = (Array.isArray(classesData.classes) ? classesData.classes : [])
+        .find((classRecord) =>
+          String(classRecord.id) === String(classId) ||
+          String(classRecord.class_name).trim().toLowerCase() ===
+            String(loadedStudent.class_name || student.class_name || '').trim().toLowerCase(),
+        );
+      requiredFee = Number(matchingClass?.school_fees || 0);
+    }
+  }
+
+  return {
+    student: loadedStudent,
+    payments: Array.isArray(data.payments) ? data.payments : [],
+    requiredFee,
+  };
+}
+
 export function Dashboard({ role: roleOverride }) {
   const { role } = useParams();
   const location = useLocation();
@@ -88,6 +138,9 @@ export function Dashboard({ role: roleOverride }) {
   const [usersSearch, setUsersSearch] = useState('');
   const [usersPage, setUsersPage] = useState(1);
   const usersPerPage = 10;
+  const [adminClasses, setAdminClasses] = useState([]);
+  const [adminClassesLoading, setAdminClassesLoading] = useState(false);
+  const [adminSummaryError, setAdminSummaryError] = useState('');
   const [assignedParent, setAssignedParent] = useState(null);
   const [classes, setClasses] = useState([]);
   const [classesLoading, setClassesLoading] = useState(false);
@@ -99,6 +152,9 @@ export function Dashboard({ role: roleOverride }) {
   const [viewedParent, setViewedParent] = useState(null);
   const [parentStudents, setParentStudents] = useState([]);
   const [parentStudentsLoading, setParentStudentsLoading] = useState(false);
+  const [showAssignedStudentsModal, setShowAssignedStudentsModal] = useState(false);
+  const [assignedStudentsModalLoading, setAssignedStudentsModalLoading] = useState(false);
+  const [assignedStudentsModalDetails, setAssignedStudentsModalDetails] = useState({});
   const [viewedStudent, setViewedStudent] = useState(null);
   const [studentPayments, setStudentPayments] = useState([]);
   const [studentPaymentsLoading, setStudentPaymentsLoading] = useState(false);
@@ -148,6 +204,41 @@ export function Dashboard({ role: roleOverride }) {
   }, [normalizedRole]);
 
   useEffect(() => {
+    if (normalizedRole !== 'admin' || location.pathname !== '/dashboard/admin') {
+      return undefined;
+    }
+
+    const controller = new AbortController();
+    const loadClasses = async () => {
+      setAdminClassesLoading(true);
+      setAdminSummaryError('');
+      try {
+        const response = await fetch('http://localhost:5000/api/classes', {
+          signal: controller.signal,
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          throw new Error(data.message || data.error || 'Unable to load classes.');
+        }
+        setAdminClasses(Array.isArray(data.classes) ? data.classes : []);
+      } catch (error) {
+        if (error.name === 'AbortError') return;
+        setAdminClasses([]);
+        setAdminSummaryError(
+          error.message === 'Failed to fetch'
+            ? 'Cannot reach the classes API.'
+            : error.message,
+        );
+      } finally {
+        if (!controller.signal.aborted) setAdminClassesLoading(false);
+      }
+    };
+
+    loadClasses();
+    return () => controller.abort();
+  }, [normalizedRole, location.pathname]);
+
+  useEffect(() => {
     if (normalizedRole !== 'parent') return undefined;
 
     let authUser = location.state?.user;
@@ -186,19 +277,20 @@ export function Dashboard({ role: roleOverride }) {
       try {
         const response = await fetch(
           `http://localhost:5000/api/parents/${encodeURIComponent(parentId)}/students`,
-          { signal: controller.signal },
+          {
+            signal: controller.signal,
+            cache: 'no-store',
+          },
         );
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
           throw new Error(data.message || 'Failed to retrieve assigned students');
         }
-        setParentStudents(
-          Array.isArray(data.students)
-            ? data.students
-            : Array.isArray(data.assigned_students)
-              ? data.assigned_students
-              : [],
-        );
+        setParentStudents(Array.isArray(data.students)
+          ? data.students
+          : Array.isArray(data.assigned_students)
+            ? data.assigned_students
+            : []);
       } catch (error) {
         if (error.name !== 'AbortError') setParentStudents([]);
       } finally {
@@ -246,53 +338,10 @@ export function Dashboard({ role: roleOverride }) {
     setSelectedPaymentTerm('Term 1');
     setStudentPaymentsLoading(true);
     try {
-      const studentId = student.sdms_code || student.student_id || student.id;
-      const paymentsResponse = await fetch(
-        `http://localhost:5000/api/students/${encodeURIComponent(studentId)}/payments`,
-      );
-      const data = await paymentsResponse.json().catch(() => ({}));
-      if (!paymentsResponse.ok) {
-        throw new Error(data.message || 'Failed to retrieve student payments');
-      }
-      const loadedStudent = data.student || student;
+      const { student: loadedStudent, payments, requiredFee } =
+        await fetchStudentPaymentDetails(student);
       setViewedStudent(loadedStudent);
-      setStudentPayments(Array.isArray(data.payments) ? data.payments : []);
-
-      let requiredFee = Number(
-        loadedStudent.school_fees ||
-        student.school_fees ||
-        0,
-      );
-      const classId = loadedStudent.class_id || student.class_id;
-      if (classId) {
-        const directFeeResponse = await fetch(
-          `http://localhost:5000/api/fees/${encodeURIComponent(classId)}`,
-        );
-        const feeData = await directFeeResponse.json().catch(() => ({}));
-        if (directFeeResponse.ok) {
-          requiredFee = Number(
-            feeData.fee?.school_fees ??
-            feeData.class?.school_fees ??
-            feeData.data?.school_fees ??
-            feeData.school_fees ??
-            feeData.required_fee ??
-            0,
-          );
-        }
-      }
-      if (!requiredFee) {
-        const classesResponse = await fetch('http://localhost:5000/api/classes');
-        const classesData = await classesResponse.json().catch(() => ({}));
-        if (classesResponse.ok) {
-          const matchingClass = (Array.isArray(classesData.classes) ? classesData.classes : [])
-            .find((classRecord) =>
-              String(classRecord.id) === String(classId) ||
-              String(classRecord.class_name).trim().toLowerCase() ===
-                String(loadedStudent.class_name || student.class_name || '').trim().toLowerCase(),
-            );
-          requiredFee = Number(matchingClass?.school_fees || 0);
-        }
-      }
+      setStudentPayments(payments);
       setStudentRequiredFee(requiredFee);
     } catch (error) {
       setStudentPayments([]);
@@ -302,6 +351,39 @@ export function Dashboard({ role: roleOverride }) {
     } finally {
       setStudentPaymentsLoading(false);
     }
+  };
+
+  const openAssignedStudentsModal = async () => {
+    setShowAssignedStudentsModal(true);
+    setAssignedStudentsModalLoading(true);
+    setAssignedStudentsModalDetails({});
+    const details = await Promise.all(
+      parentStudents.map(async (student) => {
+        const key = student.sdms_code || student.student_id || student.id;
+        try {
+          return {
+            key,
+            details: await fetchStudentPaymentDetails(student),
+          };
+        } catch (error) {
+          return {
+            key,
+            details: {
+              payments: [],
+              requiredFee: 0,
+              error: error.message,
+            },
+          };
+        }
+      }),
+    );
+    setAssignedStudentsModalDetails(
+      details.reduce((current, item) => ({
+        ...current,
+        [item.key]: item.details,
+      }), {}),
+    );
+    setAssignedStudentsModalLoading(false);
   };
 
   const openAssignedStudentModal = async (parentUser) => {
@@ -453,7 +535,7 @@ export function Dashboard({ role: roleOverride }) {
         );
       const authenticatedRole =
         location.state?.role || authenticatedUser?.role || '';
-      const response = await fetch(`http://localhost:5000/api/users/${encodeURIComponent(userId)}/role`, {
+      const response = await fetch(`http://localhost:5000/api/admin/users/${encodeURIComponent(userId)}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -613,15 +695,23 @@ export function Dashboard({ role: roleOverride }) {
     ['/dashboard/admin/users', '/dashboard/admin/parent-student'].includes(location.pathname);
   const isParentStudentPage =
     normalizedRole === 'admin' && location.pathname === '/dashboard/admin/parent-student';
+  const isTeacherClassPage =
+    normalizedRole === 'admin' && location.pathname === '/dashboard/admin/teacher-class';
   const isParentStudentsPage =
     normalizedRole === 'parent' && location.pathname === '/dashboard/parent/students';
+  const isParentDashboardPage =
+    normalizedRole === 'parent' && location.pathname === '/dashboard/parent';
   const isParentPaymentsPage =
     normalizedRole === 'parent' && location.pathname === '/dashboard/parent/payments';
   const roleFilteredUsers = isParentStudentPage
     ? users.filter((userRecord) =>
-        String(userRecord.role || '').trim().toLowerCase().includes('parent'),
+        String(userRecord.role || '').trim().toLowerCase() === 'parent',
       )
-    : users;
+    : isTeacherClassPage
+      ? users.filter((userRecord) =>
+          String(userRecord.role || '').trim().toLowerCase() === 'teacher',
+        )
+      : users;
   const displayedUsers = roleFilteredUsers.filter((userRecord) => {
     const query = usersSearch.trim().toLowerCase();
     if (!query) return true;
@@ -640,6 +730,27 @@ export function Dashboard({ role: roleOverride }) {
   const safeUsersPage = Math.min(usersPage, usersTotalPages);
   const usersStartIndex = (safeUsersPage - 1) * usersPerPage;
   const visibleUsers = displayedUsers.slice(usersStartIndex, usersStartIndex + usersPerPage);
+  const countUsersByRole = (role) =>
+    users.filter(
+      (userRecord) =>
+        String(userRecord.role || '').trim().toLowerCase() === role,
+    ).length;
+  const approvedUsersCount = users.filter(
+    (userRecord) =>
+      String(userRecord.status || '').trim().toLowerCase() === 'approved',
+  ).length;
+  const pendingUsersCount = users.filter(
+    (userRecord) =>
+      String(userRecord.status || '').trim().toLowerCase() === 'pending',
+  ).length;
+  const userTotals = [
+    ['Users', usersLoading ? '...' : usersError ? '—' : users.length],
+    ['Parents', usersLoading ? '...' : usersError ? '—' : countUsersByRole('parent')],
+    ['Teachers', usersLoading ? '...' : usersError ? '—' : countUsersByRole('teacher')],
+    ['Approved users', usersLoading ? '...' : usersError ? '—' : approvedUsersCount],
+    ['Pending users', usersLoading ? '...' : usersError ? '—' : pendingUsersCount],
+    ['Classes', adminClassesLoading ? '...' : adminSummaryError ? '—' : adminClasses.length],
+  ];
 
   return (
     <main className="dashboard-page">
@@ -662,15 +773,40 @@ export function Dashboard({ role: roleOverride }) {
               <strong>{displayName}</strong>
             </div>
 
-            <div className="dashboard-grid">
-              {config.cards.map(([title, description]) => (
-                <article className="dashboard-card" key={title}>
-                  <h2>{title}</h2>
-                  <p>{description}</p>
-                  <button type="button">Open</button>
-                </article>
-              ))}
-            </div>
+            {normalizedRole === 'admin' && location.pathname === '/dashboard/admin' && (
+              <section className="admin-totals" aria-labelledby="admin-totals-title">
+                <div className="admin-totals-heading">
+                  <p className="users-kicker">System overview</p>
+                  <h2 id="admin-totals-title">Dashboard totals</h2>
+                </div>
+                {(usersError || adminSummaryError) && (
+                  <p className="admin-totals-error" role="alert">
+                    {usersError || adminSummaryError}
+                  </p>
+                )}
+                <div className="admin-totals-grid">
+                  {userTotals.map(([label, count]) => (
+                    <article className="admin-total-card" key={label}>
+                      <span>{label}</span>
+                      <strong>{count}</strong>
+                    </article>
+                  ))}
+                </div>
+              </section>
+            )}
+
+            {(normalizedRole !== 'admin' ||
+              !['/dashboard/admin', '/dashboard/admin/teacher-class'].includes(location.pathname)) && (
+              <div className="dashboard-grid">
+                {config.cards.map(([title, description]) => (
+                  <article className="dashboard-card" key={title}>
+                    <h2>{title}</h2>
+                    <p>{description}</p>
+                    <button type="button">Open</button>
+                  </article>
+                ))}
+              </div>
+            )}
           </>
         )}
 
@@ -680,6 +816,195 @@ export function Dashboard({ role: roleOverride }) {
               <div>
                 <p className="users-kicker">My students</p>
                 <h2 id="parent-students-title">Assigned students</h2>
+              </div>
+              <strong className="users-count">
+                {parentStudentsLoading
+                  ? 'Loading...'
+                  : `${parentStudents.length} student${parentStudents.length === 1 ? '' : 's'}`}
+              </strong>
+              <button
+                type="button"
+                className="approve-user"
+                onClick={openAssignedStudentsModal}
+              >
+                Assigned students
+              </button>
+            </div>
+            {parentStudentsLoading ? (
+              <p className="users-empty">Loading assigned students...</p>
+            ) : parentStudents.length === 0 ? (
+              <p className="users-empty">No assigned students found.</p>
+            ) : (
+              <div className="users-table-wrap">
+                <table className="users-table">
+                  <thead>
+                    <tr>
+                      <th>SDMS code</th>
+                      <th>Full name</th>
+                      <th>Class</th>
+                      <th>Email</th>
+                      <th>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {parentStudents.map((student, index) => (
+                      <tr key={student.sdms_code || student.student_id || student.id || index}>
+                        <td data-label="SDMS code">
+                          {student.sdms_code || student.student_id || student.id || '-'}
+                        </td>
+                        <td data-label="Full name">
+                          {student.full_name || student.full_names || '-'}
+                        </td>
+                        <td data-label="Class">
+                          {student.class_name || student.class_id || '-'}
+                        </td>
+                        <td data-label="Email">{student.email || '-'}</td>
+                        <td data-label="Action">
+                          <button
+                            type="button"
+                            className="approve-user"
+                            onClick={() => openStudentPayments(student)}
+                          >
+                            View payments
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {showAssignedStudentsModal && (
+              <div
+                className="bursar-modal-backdrop"
+                role="presentation"
+                onMouseDown={(event) => {
+                  if (event.target === event.currentTarget) setShowAssignedStudentsModal(false);
+                }}
+              >
+                <section
+                  className="bursar-class-modal bursar-payment-history-modal"
+                  role="dialog"
+                  aria-modal="true"
+                  aria-labelledby="assigned-students-modal-title"
+                >
+                  <div className="bursar-modal-header">
+                    <h2 id="assigned-students-modal-title">Assigned students and payments</h2>
+                    <button
+                      type="button"
+                      className="bursar-modal-close"
+                      aria-label="Close assigned students"
+                      onClick={() => setShowAssignedStudentsModal(false)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  {assignedStudentsModalLoading ? (
+                    <p className="bursar-empty">Loading assigned students and payments...</p>
+                  ) : parentStudents.length === 0 ? (
+                    <p className="bursar-empty">No assigned students found.</p>
+                  ) : (
+                    <div className="assigned-students-modal-content">
+                      {parentStudents.map((student, index) => {
+                        const key = student.sdms_code || student.student_id || student.id || index;
+                        const paymentDetails = assignedStudentsModalDetails[key];
+                        const payments = paymentDetails?.payments || [];
+                        const paidAmount = payments.reduce(
+                          (total, payment) => total + Number(payment.paid_amount || 0),
+                          0,
+                        );
+                        const requiredFee = Number(paymentDetails?.requiredFee || 0);
+                        return (
+                          <article className="assigned-student-payment-block" key={key}>
+                            <h3>
+                              {student.full_name || student.full_names || '-'}
+                              {' - '}
+                              {student.sdms_code || student.student_id || student.id || '-'}
+                            </h3>
+                            <p>
+                              Class: {student.class_name || student.class_id || '-'} |
+                              {' '}Email: {student.email || '-'}
+                            </p>
+                            {paymentDetails?.error ? (
+                              <p className="bursar-empty">{paymentDetails.error}</p>
+                            ) : (
+                              <>
+                                <div className="bursar-stat-grid">
+                                  <article className="fee-summary-required">
+                                    <span>Required fee</span>
+                                    <strong>RWF {requiredFee.toLocaleString('en-US')}</strong>
+                                  </article>
+                                  <article className="fee-summary-paid">
+                                    <span>Paid amount</span>
+                                    <strong>RWF {paidAmount.toLocaleString('en-US')}</strong>
+                                  </article>
+                                  <article className="fee-summary-unpaid">
+                                    <span>Unpaid amount</span>
+                                    <strong>
+                                      RWF {Math.max(requiredFee - paidAmount, 0).toLocaleString('en-US')}
+                                    </strong>
+                                  </article>
+                                </div>
+                                {payments.length === 0 ? (
+                                  <p className="bursar-empty">No recorded payments found.</p>
+                                ) : (
+                                  <div className="bursar-table-wrap">
+                                    <table className="bursar-table">
+                                      <thead>
+                                        <tr>
+                                          <th>Payment ID</th>
+                                          <th>Amount</th>
+                                          <th>Term</th>
+                                          <th>Academic year</th>
+                                          <th>REAM/Paper</th>
+                                          <th>School Badge</th>
+                                          <th>Student Card</th>
+                                          <th>Discipline Card</th>
+                                          <th>Toilet Paper</th>
+                                          <th>Plate with Fork</th>
+                                          <th>Created at</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {payments.map((payment) => (
+                                          <tr key={payment.id}>
+                                            <td>{payment.id}</td>
+                                            <td>RWF {Number(payment.paid_amount || 0).toLocaleString('en-US')}</td>
+                                            <td>{payment.term || '-'}</td>
+                                            <td>{payment.academic_year || payment.year || '-'}</td>
+                                            <td>{payment.ream_paper_status || payment.payment_details?.ream_paper_status || '-'}</td>
+                                            <td>{payment.school_badge_status || payment.payment_details?.school_badge_status || '-'}</td>
+                                            <td>{payment.student_card_status || payment.payment_details?.student_card_status || '-'}</td>
+                                            <td>{payment.discipline_card_status || payment.payment_details?.discipline_card_status || '-'}</td>
+                                            <td>{payment.toilet_paper_status || payment.payment_details?.toilet_paper_status || '-'}</td>
+                                            <td>{payment.plate_with_fork_status || payment.payment_details?.plate_with_fork_status || '-'}</td>
+                                            <td>{payment.created_at ? new Date(payment.created_at).toLocaleString() : '-'}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </section>
+              </div>
+            )}
+          </section>
+        )}
+
+        {normalizedRole === 'parent' && isParentDashboardPage && (
+          <section className="users-panel" aria-labelledby="parent-dashboard-students-title">
+            <div className="users-panel-header">
+              <div>
+                <p className="users-kicker">My students</p>
+                <h2 id="parent-dashboard-students-title">Assigned students</h2>
               </div>
               <strong className="users-count">
                 {parentStudentsLoading
@@ -705,7 +1030,7 @@ export function Dashboard({ role: roleOverride }) {
                   </thead>
                   <tbody>
                     {parentStudents.map((student, index) => (
-                      <tr key={student.sdms_code || student.id || index}>
+                      <tr key={student.sdms_code || student.student_id || student.id || index}>
                         <td data-label="SDMS code">
                           {student.sdms_code || student.student_id || student.id || '-'}
                         </td>
@@ -907,7 +1232,7 @@ export function Dashboard({ role: roleOverride }) {
           </section>
         )}
 
-        {normalizedRole === 'admin' && (
+        {normalizedRole === 'admin' && location.pathname !== '/dashboard/admin' && (
           <section className="users-panel" aria-labelledby="users-title">
             <div className="users-panel-header">
               <div>
@@ -930,7 +1255,7 @@ export function Dashboard({ role: roleOverride }) {
               <strong className="users-count">
                 {usersLoading
                   ? 'Loading...'
-                  : `${displayedUsers.length} ${isParentStudentPage ? 'parent' : 'user'}${displayedUsers.length === 1 ? '' : 's'}`}
+                  : `${displayedUsers.length} ${isParentStudentPage ? 'parent' : isTeacherClassPage ? 'teacher' : 'user'}${displayedUsers.length === 1 ? '' : 's'}`}
               </strong>
             </div>
 
@@ -941,7 +1266,11 @@ export function Dashboard({ role: roleOverride }) {
 
             {!usersLoading && !usersError && displayedUsers.length === 0 && (
               <p className="users-empty">
-                {isParentStudentPage ? 'No registered parents found.' : 'No registered users found.'}
+                {isParentStudentPage
+                  ? 'No registered parents found.'
+                  : isTeacherClassPage
+                    ? 'No registered teachers found.'
+                    : 'No registered users found.'}
               </p>
             )}
 
@@ -955,8 +1284,21 @@ export function Dashboard({ role: roleOverride }) {
                       <th>Phone</th>
                       <th>Email</th>
                       <th>Role</th>
-                      <th>{isParentStudentPage ? 'Status' : 'Action'}</th>
-                      <th>{isParentStudentPage ? 'Assigned student' : 'Status'}</th>
+                      <th>
+                        {isParentStudentPage
+                          ? 'Status'
+                          : isTeacherClassPage
+                            ? 'Assigned class'
+                            : 'Action'}
+                      </th>
+                      <th>
+                        {isParentStudentPage
+                          ? 'Assigned student'
+                          : isTeacherClassPage
+                            ? 'View class'
+                            : 'Status'}
+                      </th>
+                      {isTeacherClassPage && <th>View module</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -969,8 +1311,12 @@ export function Dashboard({ role: roleOverride }) {
                         <td data-label="Role">
                           <span className="user-role">{userRecord.role || '-'}</span>
                         </td>
-                        <td data-label="Action">
-                          {isParentStudentPage ? (
+                        <td data-label={isTeacherClassPage ? 'Assigned class' : 'Action'}>
+                          {isTeacherClassPage ? (
+                            <button type="button" className="approve-user">
+                              Assigned class
+                            </button>
+                          ) : isParentStudentPage ? (
                             <span className={`user-status ${String(userRecord.status || '').toLowerCase()}`}>
                               {userRecord.status || '-'}
                             </span>
@@ -1022,8 +1368,12 @@ export function Dashboard({ role: roleOverride }) {
                             </div>
                           )}
                         </td>
-                        <td data-label={isParentStudentPage ? 'Assigned student' : 'Status'}>
-                          {isParentStudentPage ? (
+                        <td data-label={isTeacherClassPage ? 'View class' : isParentStudentPage ? 'Assigned student' : 'Status'}>
+                          {isTeacherClassPage ? (
+                            <button type="button" className="approve-user">
+                              View class
+                            </button>
+                          ) : isParentStudentPage ? (
                             <div className="status-action">
                               <button
                                 type="button"
@@ -1084,6 +1434,13 @@ export function Dashboard({ role: roleOverride }) {
                             </div>
                           )}
                         </td>
+                        {isTeacherClassPage && (
+                          <td data-label="View module">
+                            <button type="button" className="approve-user">
+                              View module
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
