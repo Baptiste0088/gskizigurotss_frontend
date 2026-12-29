@@ -802,7 +802,18 @@ export function Dashboard({ role: roleOverride }) {
                   <article className="dashboard-card" key={title}>
                     <h2>{title}</h2>
                     <p>{description}</p>
-                    <button type="button">Open</button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (normalizedRole === 'parent' && title === 'My children') {
+                          navigate('/dashboard/parent/students');
+                        }
+                      }}
+                    >
+                      {normalizedRole === 'parent' && title === 'My children'
+                        ? 'View assigned students'
+                        : 'Open'}
+                    </button>
                   </article>
                 ))}
               </div>

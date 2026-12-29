@@ -70,14 +70,6 @@ export function Login() {
       }
 
       setStatus(data.message || 'Login successful.');
-      if (data.token) {
-        if (form.remember) {
-          localStorage.setItem('authToken', data.token);
-        } else {
-          sessionStorage.setItem('authToken', data.token);
-        }
-      }
-
       const role = data.role || data.user?.role;
       const normalizedRole = String(role || '').trim().toLowerCase();
       const roleRoutes = {
@@ -95,9 +87,16 @@ export function Login() {
       }
 
       const authenticatedUser = data.user || data;
-      sessionStorage.setItem('authenticatedUser', JSON.stringify(authenticatedUser));
       if (form.remember) {
+        sessionStorage.removeItem('authToken');
+        sessionStorage.removeItem('authenticatedUser');
+        if (data.token) localStorage.setItem('authToken', data.token);
         localStorage.setItem('authenticatedUser', JSON.stringify(authenticatedUser));
+      } else {
+        localStorage.removeItem('authToken');
+        localStorage.removeItem('authenticatedUser');
+        if (data.token) sessionStorage.setItem('authToken', data.token);
+        sessionStorage.setItem('authenticatedUser', JSON.stringify(authenticatedUser));
       }
 
       navigate(roleRoutes[normalizedRole], {
