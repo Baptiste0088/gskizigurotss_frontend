@@ -71,6 +71,9 @@ const ROLE_CONFIG = {
 
 const USERS_API_URL = 'http://localhost:5000/api/users';
 const USER_ROLE_OPTIONS = ['Bursar', 'DOS', 'DOD', 'Student', 'Parent', 'Teacher', 'Admin'];
+const TEACHER_CLASS_ASSIGNMENTS_KEY = 'teacher-class-assignment-store';
+const CLASS_MODULES_KEY = 'teacher-class-module-store';
+const PARENT_RECORD_ACCESS_KEY = 'parent-record-access';
 
 async function fetchStudentPaymentDetails(student) {
   const studentId = student.sdms_code || student.student_id || student.id;
@@ -141,6 +144,13 @@ export function Dashboard({ role: roleOverride }) {
   const [adminClasses, setAdminClasses] = useState([]);
   const [adminClassesLoading, setAdminClassesLoading] = useState(false);
   const [adminSummaryError, setAdminSummaryError] = useState('');
+  const [teacherClassAssignments, setTeacherClassAssignments] = useState({});
+  const [classModuleStore, setClassModuleStore] = useState({});
+  const [teacherClassModal, setTeacherClassModal] = useState(null);
+  const [selectedTeacherClass, setSelectedTeacherClass] = useState('');
+  const [moduleSelections, setModuleSelections] = useState([]);
+  const [moduleDraft, setModuleDraft] = useState('');
+  const [moduleStoreError, setModuleStoreError] = useState('');
   const [assignedParent, setAssignedParent] = useState(null);
   const [classes, setClasses] = useState([]);
   const [classesLoading, setClassesLoading] = useState(false);
@@ -204,7 +214,10 @@ export function Dashboard({ role: roleOverride }) {
   }, [normalizedRole]);
 
   useEffect(() => {
-    if (normalizedRole !== 'admin' || location.pathname !== '/dashboard/admin') {
+    if (
+      normalizedRole !== 'admin' ||
+      !['/dashboard/admin', '/dashboard/admin/teacher-class'].includes(location.pathname)
+    ) {
       return undefined;
     }
 
@@ -236,6 +249,29 @@ export function Dashboard({ role: roleOverride }) {
 
     loadClasses();
     return () => controller.abort();
+  }, [normalizedRole, location.pathname]);
+
+  useEffect(() => {
+    if (
+      normalizedRole !== 'admin' ||
+      location.pathname !== '/dashboard/admin/teacher-class'
+    ) return undefined;
+
+    try {
+      const assignmentData = JSON.parse(
+        localStorage.getItem(TEACHER_CLASS_ASSIGNMENTS_KEY) || '{}',
+      );
+      const moduleData = JSON.parse(localStorage.getItem(CLASS_MODULES_KEY) || '{}');
+      setTeacherClassAssignments(
+        assignmentData && typeof assignmentData === 'object' ? assignmentData : {},
+      );
+      setClassModuleStore(
+        moduleData && typeof moduleData === 'object' ? moduleData : {},
+      );
+    } catch (error) {
+      setModuleStoreError(error.message || 'Unable to load stored class modules.');
+    }
+    return undefined;
   }, [normalizedRole, location.pathname]);
 
   useEffect(() => {
@@ -332,6 +368,15 @@ export function Dashboard({ role: roleOverride }) {
   };
 
   const openStudentPayments = async (student) => {
+    sessionStorage.setItem(
+      PARENT_RECORD_ACCESS_KEY,
+      JSON.stringify({
+        studentId: '',
+        studentName: '',
+        enabled: false,
+      }),
+    );
+    window.dispatchEvent(new Event('parent-record-access-change'));
     setViewedStudent(student);
     setStudentPayments([]);
     setStudentRequiredFee(0);
@@ -343,6 +388,7 @@ export function Dashboard({ role: roleOverride }) {
       setViewedStudent(loadedStudent);
       setStudentPayments(payments);
       setStudentRequiredFee(requiredFee);
+      updateParentRecordAccess(loadedStudent, payments, requiredFee, 'Term 1');
     } catch (error) {
       setStudentPayments([]);
       setUsersError(error.message === 'Failed to fetch'
@@ -351,6 +397,37 @@ export function Dashboard({ role: roleOverride }) {
     } finally {
       setStudentPaymentsLoading(false);
     }
+  };
+
+  const updateParentRecordAccess = (student, payments, requiredFee, term) => {
+    const termPaid = payments.reduce(
+      (total, payment) =>
+        String(payment.term || '').trim().toLowerCase() === term.toLowerCase()
+          ? total + Number(payment.paid_amount || 0)
+          : total,
+      0,
+    );
+    const termRequiredFee = Number(requiredFee || 0) / 3;
+    const recordAccess = {
+      studentId:
+        student.sdms_code ||
+        student.student_id ||
+        student.id ||
+        '',
+      studentName:
+        student.full_name ||
+        student.full_names ||
+        student.name ||
+        '',
+      enabled:
+        termRequiredFee > 0 &&
+        termPaid >= termRequiredFee * 0.75,
+    };
+    sessionStorage.setItem(
+      PARENT_RECORD_ACCESS_KEY,
+      JSON.stringify(recordAccess),
+    );
+    window.dispatchEvent(new Event('parent-record-access-change'));
   };
 
   const openAssignedStudentsModal = async () => {
@@ -690,6 +767,76 @@ export function Dashboard({ role: roleOverride }) {
     navigate('/login', { replace: true });
   };
 
+  const getClassLabel = (classId) => {
+    const classRecord = adminClasses.find(
+      (item) => String(item.id) === String(classId),
+    );
+    return classRecord?.class_name || classRecord?.name || classId || '-';
+  };
+
+  const openTeacherClassModal = (teacher, mode = 'assign') => {
+    const assignedClass = teacherClassAssignments[String(teacher.id)] || '';
+    setTeacherClassModal({
+      teacherId: teacher.id,
+      teacherName: teacher.full_name || teacher.email || teacher.id,
+      mode,
+    });
+    setSelectedTeacherClass(assignedClass);
+    setModuleSelections(
+      assignedClass ? classModuleStore[String(assignedClass)] || [] : [],
+    );
+    setModuleDraft('');
+    setModuleStoreError('');
+  };
+
+  const selectTeacherClass = (classId) => {
+    setSelectedTeacherClass(classId);
+    setModuleSelections(classId ? classModuleStore[String(classId)] || [] : []);
+  };
+
+  const addModule = () => {
+    const moduleName = moduleDraft.trim();
+    if (!moduleName) return;
+    setModuleSelections((current) =>
+      current.some(
+        (module) => String(module).trim().toLowerCase() === moduleName.toLowerCase(),
+      )
+        ? current
+        : [...current, moduleName],
+    );
+    setModuleDraft('');
+  };
+
+  const saveTeacherClass = () => {
+    if (!teacherClassModal || !selectedTeacherClass) {
+      setModuleStoreError('Select a class before saving.');
+      return;
+    }
+
+    const nextAssignments = {
+      ...teacherClassAssignments,
+      [String(teacherClassModal.teacherId)]: String(selectedTeacherClass),
+    };
+    const nextModuleStore = {
+      ...classModuleStore,
+      [String(selectedTeacherClass)]: moduleSelections,
+    };
+
+    try {
+      localStorage.setItem(
+        TEACHER_CLASS_ASSIGNMENTS_KEY,
+        JSON.stringify(nextAssignments),
+      );
+      localStorage.setItem(CLASS_MODULES_KEY, JSON.stringify(nextModuleStore));
+      setTeacherClassAssignments(nextAssignments);
+      setClassModuleStore(nextModuleStore);
+      setTeacherClassModal(null);
+      setModuleStoreError('');
+    } catch (error) {
+      setModuleStoreError(error.message || 'Unable to save the class assignment.');
+    }
+  };
+
   const isAdminUsersPage =
     normalizedRole === 'admin' &&
     ['/dashboard/admin/users', '/dashboard/admin/parent-student'].includes(location.pathname);
@@ -871,13 +1018,15 @@ export function Dashboard({ role: roleOverride }) {
                         </td>
                         <td data-label="Email">{student.email || '-'}</td>
                         <td data-label="Action">
-                          <button
-                            type="button"
-                            className="approve-user"
-                            onClick={() => openStudentPayments(student)}
-                          >
-                            View payments
-                          </button>
+                          <div className="status-action">
+                            <button
+                              type="button"
+                              className="approve-user"
+                              onClick={() => openStudentPayments(student)}
+                            >
+                              View payments
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -937,6 +1086,20 @@ export function Dashboard({ role: roleOverride }) {
                               Class: {student.class_name || student.class_id || '-'} |
                               {' '}Email: {student.email || '-'}
                             </p>
+                            <div className="status-action assigned-student-record-actions">
+                              <button
+                                type="button"
+                                className="approve-user"
+                                onClick={() =>
+                                  document
+                                    .getElementById(`assigned-student-payment-${key}`)
+                                    ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                                }
+                              >
+                                View payments
+                              </button>
+                            </div>
+                            <div id={`assigned-student-payment-${key}`}>
                             {paymentDetails?.error ? (
                               <p className="bursar-empty">{paymentDetails.error}</p>
                             ) : (
@@ -999,6 +1162,7 @@ export function Dashboard({ role: roleOverride }) {
                                 )}
                               </>
                             )}
+                            </div>
                           </article>
                         );
                       })}
@@ -1107,7 +1271,15 @@ export function Dashboard({ role: roleOverride }) {
                         key={term}
                         type="button"
                         className={selectedPaymentTerm === term ? 'active' : ''}
-                        onClick={() => setSelectedPaymentTerm(term)}
+                        onClick={() => {
+                          setSelectedPaymentTerm(term);
+                          updateParentRecordAccess(
+                            viewedStudent,
+                            studentPayments,
+                            studentRequiredFee,
+                            term,
+                          );
+                        }}
                       >
                         {term}
                       </button>
@@ -1324,7 +1496,11 @@ export function Dashboard({ role: roleOverride }) {
                         </td>
                         <td data-label={isTeacherClassPage ? 'Assigned class' : 'Action'}>
                           {isTeacherClassPage ? (
-                            <button type="button" className="approve-user">
+                            <button
+                              type="button"
+                              className="approve-user"
+                              onClick={() => openTeacherClassModal(userRecord, 'assign')}
+                            >
                               Assigned class
                             </button>
                           ) : isParentStudentPage ? (
@@ -1381,7 +1557,11 @@ export function Dashboard({ role: roleOverride }) {
                         </td>
                         <td data-label={isTeacherClassPage ? 'View class' : isParentStudentPage ? 'Assigned student' : 'Status'}>
                           {isTeacherClassPage ? (
-                            <button type="button" className="approve-user">
+                            <button
+                              type="button"
+                              className="approve-user"
+                              onClick={() => openTeacherClassModal(userRecord, 'view')}
+                            >
                               View class
                             </button>
                           ) : isParentStudentPage ? (
@@ -1447,10 +1627,160 @@ export function Dashboard({ role: roleOverride }) {
                         </td>
                         {isTeacherClassPage && (
                           <td data-label="View module">
-                            <button type="button" className="approve-user">
+                            <button
+                              type="button"
+                              className="approve-user"
+                              onClick={() => openTeacherClassModal(userRecord, 'modules')}
+                            >
                               View module
                             </button>
                           </td>
+                        )}
+
+                        {teacherClassModal &&
+                          teacherClassModal.teacherId === userRecord.id && (
+                          <div
+                            className="bursar-modal-backdrop"
+                            role="presentation"
+                            onMouseDown={(event) => {
+                              if (event.target === event.currentTarget) setTeacherClassModal(null);
+                            }}
+                          >
+                            <section
+                              className="bursar-class-modal teacher-class-modal"
+                              role="dialog"
+                              aria-modal="true"
+                              aria-labelledby="teacher-class-modal-title"
+                            >
+                              <div className="bursar-modal-header">
+                                <h2 id="teacher-class-modal-title">
+                                  {teacherClassModal.mode === 'assign'
+                                    ? `Assign class and modules - ${teacherClassModal.teacherName}`
+                                    : teacherClassModal.mode === 'modules'
+                                      ? `Stored modules - ${teacherClassModal.teacherName}`
+                                      : `Assigned class - ${teacherClassModal.teacherName}`}
+                                </h2>
+                                <button
+                                  type="button"
+                                  className="bursar-modal-close"
+                                  aria-label="Close teacher class"
+                                  onClick={() => setTeacherClassModal(null)}
+                                >
+                                  ×
+                                </button>
+                              </div>
+
+                              {moduleStoreError && <p className="users-error" role="alert">{moduleStoreError}</p>}
+                              {adminSummaryError && <p className="users-error" role="alert">{adminSummaryError}</p>}
+
+                              {teacherClassModal.mode === 'assign' ? (
+                                <>
+                                  <label className="teacher-class-field">
+                                    Select class
+                                    <select
+                                      value={selectedTeacherClass}
+                                      onChange={(event) => selectTeacherClass(event.target.value)}
+                                    >
+                                      <option value="">Select a class</option>
+                                      {adminClasses.map((classRecord) => (
+                                        <option key={classRecord.id} value={classRecord.id}>
+                                          {classRecord.class_name || classRecord.name || classRecord.id}
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </label>
+
+                                  {selectedTeacherClass && (
+                                    <div className="teacher-class-module-section">
+                                      <h3>Modules stored for {getClassLabel(selectedTeacherClass)}</h3>
+                                      <div className="teacher-class-add-module">
+                                        <input
+                                          type="text"
+                                          value={moduleDraft}
+                                          onChange={(event) => setModuleDraft(event.target.value)}
+                                          onKeyDown={(event) => {
+                                            if (event.key === 'Enter') {
+                                              event.preventDefault();
+                                              addModule();
+                                            }
+                                          }}
+                                          placeholder="Add a module name"
+                                          aria-label="Add a module name"
+                                        />
+                                        <button type="button" className="approve-user" onClick={addModule}>
+                                          Add module
+                                        </button>
+                                      </div>
+                                      {moduleSelections.length === 0 ? (
+                                        <p className="bursar-empty">No modules stored for this class yet.</p>
+                                      ) : (
+                                        <div className="teacher-class-module-list">
+                                          {moduleSelections.map((moduleName) => (
+                                            <label key={moduleName}>
+                                              <input
+                                                type="checkbox"
+                                                checked
+                                                onChange={() =>
+                                                  setModuleSelections((current) =>
+                                                    current.filter((item) => item !== moduleName),
+                                                  )
+                                                }
+                                              />
+                                              {moduleName}
+                                            </label>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
+
+                                  <div className="bursar-modal-actions">
+                                    <button
+                                      type="button"
+                                      className="bursar-modal-cancel"
+                                      onClick={() => setTeacherClassModal(null)}
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button type="button" className="approve-user" onClick={saveTeacherClass}>
+                                      Save class and modules
+                                    </button>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  {!selectedTeacherClass ? (
+                                    <p className="bursar-empty">No class has been assigned to this teacher.</p>
+                                  ) : (
+                                    <>
+                                      <p>
+                                        <strong>Class:</strong> {getClassLabel(selectedTeacherClass)}
+                                      </p>
+                                      <h3>Stored modules</h3>
+                                      {(classModuleStore[String(selectedTeacherClass)] || []).length === 0 ? (
+                                        <p className="bursar-empty">No modules stored for this class.</p>
+                                      ) : (
+                                        <ul className="teacher-class-module-read-list">
+                                          {(classModuleStore[String(selectedTeacherClass)] || []).map((moduleName) => (
+                                            <li key={moduleName}>{moduleName}</li>
+                                          ))}
+                                        </ul>
+                                      )}
+                                    </>
+                                  )}
+                                  <div className="bursar-modal-actions">
+                                    <button
+                                      type="button"
+                                      className="bursar-modal-cancel"
+                                      onClick={() => setTeacherClassModal(null)}
+                                    >
+                                      Close
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </section>
+                          </div>
                         )}
                       </tr>
                     ))}

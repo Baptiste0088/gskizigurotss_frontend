@@ -23,6 +23,7 @@ import { DisciplineLayout } from './pages/DisciplineLayout';
 import { DisciplineMaster } from './pages/DisciplineMaster';
 import { DOSLayout } from './pages/DOSLayout';
 import { DOSMaster } from './pages/DOSMaster';
+import { ParentRecords } from './pages/ParentRecords';
 
 
 function App() {
@@ -61,6 +62,8 @@ function App() {
             <Route path="students" element={<Dashboard role="parent" />} />
             <Route path="progress" element={<Dashboard role="parent" />} />
             <Route path="payments" element={<Dashboard role="parent" />} />
+            <Route path="marks" element={<ParentRecords recordType="marks" />} />
+            <Route path="discipline" element={<ParentRecords recordType="discipline" />} />
           </Route>
           <Route path="/dashboard/teacher" element={<TeacherLayout />}>
             <Route index element={<Dashboard role="teacher" />} />
